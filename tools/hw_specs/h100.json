@@ -1,0 +1,28 @@
+{
+  "name": "NVIDIA H100 80 GB SXM5 (Colab, Linux)",
+  "datasheet": {
+    "gpu": "NVIDIA H100-SXM5-80GB (GH100, 132 SMs, sm_90)",
+    "vram_gib": 80,
+    "vram_usable_gib": 79.0,
+    "vram_bw_gbs": 3350,
+    "pcie": "5.0 x16",
+    "pcie_gbs": 63.0,
+    "fp32_tflops": 67.0,
+    "dp4a_tops": 134.0,
+    "int8_mma_tops": 1979,
+    "fp16_mma_tflops": 989.5,
+    "cpu": "Colab host Xeon",
+    "ram_bw_gbs": 100.0,
+    "cpu_threads": 12,
+    "disk_gbs": 1.0,
+    "sources": [
+      "NVIDIA H100 datasheet (SXM: 3.35 TB/s; 67 FP32; 1,979 INT8 dense; 989.5 FP16 dense)"
+    ],
+    "launch_host_us": 3.0,
+    "sync_roundtrip_us": 10.0,
+    "graph_replay_host_us": 3.0,
+    "graph_node_dev_us": 0.6,
+    "copy_issue_us": 3.0,
+    "small_h2d_sync_us": 15.0
+  }
+}

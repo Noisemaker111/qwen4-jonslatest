@@ -1,0 +1,60 @@
+{
+  "base": "/srv/qwen4/models/DP-4bit-20G-GPTQd1/Qwen4-35B-A3B-OBLITERATED-DP-4bit-20G-GPTQd1-00001-of-00002.gguf",
+  "donor": "/srv/qwen4/models/DP-Q6Q8-29G-GPTQd1/Qwen4-35B-A3B-OBLITERATED-DP-Q6Q8-29G-GPTQd1-00001-of-00002.gguf",
+  "ple": "ple.gguf",
+  "changed": "blk.0.ffn_down_exps.weight",
+  "base_type": "Q5_K",
+  "donor_type": "Q8_0",
+  "corpus_sha256": "57bd512a0efeb29f65499a0a9f16e8edcc365058a9ea515af9f30217336c4f63",
+  "scorer_sha256": "49da1e4da3728e0eed2f9b5a14f75891471a3b7524943ff9ce2459cdef28ad18",
+  "results": {
+    "original": {
+      "reference": {
+        "wall_s": 58.95372235501418,
+        "compressed_logits_sha256": "91c6c03c613e88a9e934960c01678822ac5f496177fba50f772d939412855439",
+        "bytes": 7449868,
+        "scored_positions": 15,
+        "vocab": 248320
+      },
+      "linked": {
+        "wall_s": 48.955502342025284,
+        "compressed_logits_sha256": "91c6c03c613e88a9e934960c01678822ac5f496177fba50f772d939412855439",
+        "bytes": 7449868,
+        "scored_positions": 15,
+        "vocab": 248320
+      }
+    },
+    "changed": {
+      "reference": {
+        "wall_s": 47.077049288956914,
+        "compressed_logits_sha256": "bfcd12cea74817a10858131cd25f7110ec3e3182dc3db1fe4934f1255d48f5c2",
+        "bytes": 7449868,
+        "scored_positions": 15,
+        "vocab": 248320
+      },
+      "linked": {
+        "wall_s": 26.966748028004076,
+        "compressed_logits_sha256": "bfcd12cea74817a10858131cd25f7110ec3e3182dc3db1fe4934f1255d48f5c2",
+        "bytes": 7449868,
+        "scored_positions": 15,
+        "vocab": 248320
+      }
+    }
+  },
+  "bank_setup_s": 260.1005214059842,
+  "bank_setup_bytes": 44453352576,
+  "shards_per_candidate": 124,
+  "contiguous_candidate_s": {
+    "original": 45.32437804201618,
+    "changed": 38.68309546803357
+  },
+  "contiguous_candidate_bytes": {
+    "original": 22407635072,
+    "changed": 22508298368
+  },
+  "linked_candidate_s": {
+    "original": 0.006468999024946243,
+    "changed": 0.004182273987680674
+  },
+  "linked_new_payload_bytes": 0
+}

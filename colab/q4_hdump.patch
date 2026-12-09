@@ -1,0 +1,89 @@
+diff --git a/tools/imatrix/imatrix.cpp b/tools/imatrix/imatrix.cpp
+index 7abd83e..af006ed 100644
+--- a/tools/imatrix/imatrix.cpp
++++ b/tools/imatrix/imatrix.cpp
+@@ -110,6 +110,75 @@ static std::string filter_tensor_name(const char * name) {
+     return wname;
+ }
+ 
++// experiment (Q4_HDUMP=<dir>): the inputs of the routed experts as F16 rows, for output-aware rounding (full input
++// covariance instead of the diagonal kept here). Per layer: L<n>_in.bin (per token: the routed expert ids as int16,
++// then the shared gate/up input) and L<n>_down.bin (per routed (token, expert): the expert id as int16, then its down
++// projection input).
++static void q4_hdump(const std::string & wname, const ggml_tensor * src1, const char * data, const std::vector<char> & ids_data,
++        const ggml_tensor * ids) {
++    static const char * dir = getenv("Q4_HDUMP");
++    if (dir == nullptr) {
++        return;
++    }
++    static std::unordered_map<std::string, FILE *> files;
++    int layer = -1;
++    char kind[64] = {0};
++    if (sscanf(wname.c_str(), "blk.%d.%63[^.]", &layer, kind) != 2) {
++        return;
++    }
++    const std::string k = kind;
++    const bool is_in = k == "ffn_gate_exps" || k == "ffn_gate_up_exps";
++    const bool is_down = k == "ffn_down_exps";
++    if (!is_in && !is_down) {
++        return;
++    }
++    // Q4_HDUMP_LAYERS=a-b: dump only these layers (layer-block dumps that fit the disk at 256K+ tokens).
++    // Q4_HDUMP_IDS_ONLY=1: write only the routed expert ids per token to L<n>_ids.bin (expert-balanced sampling).
++    static int lo = -1, hi = -1;
++    static const bool ids_only = getenv("Q4_HDUMP_IDS_ONLY") != nullptr && atoi(getenv("Q4_HDUMP_IDS_ONLY")) != 0;
++    if (lo < 0) {
++        const char * lr = getenv("Q4_HDUMP_LAYERS");
++        if (lr == nullptr || sscanf(lr, "%d-%d", &lo, &hi) != 2) {
++            lo = 0;
++            hi = 1 << 30;
++        }
++    }
++    if (layer < lo || layer > hi || (ids_only && !is_in)) {
++        return;
++    }
++    const std::string path = std::string(dir) + "/L" + std::to_string(layer) + (ids_only ? "_ids.bin" : is_in ? "_in.bin" : "_down.bin");
++    FILE *& f = files[path];
++    if (f == nullptr) {
++        f = fopen(path.c_str(), "ab");
++        GGML_ASSERT(f != nullptr);
++    }
++    const int64_t ne0 = src1->ne[0];
++    std::vector<ggml_fp16_t> row(ne0);
++    for (int64_t t = 0; t < src1->ne[2]; ++t) {
++        if (is_in) {
++            for (int64_t idx = 0; idx < ids->ne[0]; ++idx) {
++                const int16_t ex = (int16_t) *(const int32_t *) (ids_data.data() + t * ids->nb[1] + idx * ids->nb[0]);
++                fwrite(&ex, sizeof(ex), 1, f);
++            }
++        }
++        if (ids_only) {
++            continue;
++        }
++        for (int64_t idx = 0; idx < (is_in ? 1 : ids->ne[0]); ++idx) {
++            const float * x = (const float *) (data + (idx % src1->ne[1]) * src1->nb[1] + t * src1->nb[2]);
++            if (is_down) {
++                const int16_t ex = (int16_t) *(const int32_t *) (ids_data.data() + t * ids->nb[1] + idx * ids->nb[0]);
++                fwrite(&ex, sizeof(ex), 1, f);
++            }
++            for (int64_t j = 0; j < ne0; ++j) {
++                row[j] = ggml_fp32_to_fp16(x[j]);
++            }
++            fwrite(row.data(), sizeof(ggml_fp16_t), ne0, f);
++        }
++    }
++    fflush(f);
++}
++
+ static void process_tensor_name(const std::string & input, std::string & layer, std::string & tensor) {
+     layer.clear();
+     tensor.clear();
+@@ -639,6 +708,8 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor * t, bool ask, void *
+         }
+         LOG_DBGV(2, "%s[%d]: %32s, %s, %5d x %5d, %d\n", __func__, m_last_chunk, wname.c_str(), ggml_op_name(t->op), (int)src1->ne[0], (int)src1->ne[2], (int)src1->type);
+ 
++        q4_hdump(wname, src1, data, m_ids, ids);
++
+         const int64_t ne0 = src1->ne[0];
+         const int64_t n_tokens = src1->ne[2];
+         const bool has_act = !e.activations.empty();

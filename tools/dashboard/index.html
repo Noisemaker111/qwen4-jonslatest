@@ -1,0 +1,3480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4 · Live Mission Control</title>
+<style>
+:root {
+  --bg: #070a11;
+  --bg-elev: #0c111c;
+  --card: rgba(15, 22, 36, 0.82);
+  --card-solid: #0f1624;
+  --card-hover: rgba(20, 30, 48, 0.9);
+  --border: rgba(148, 179, 224, 0.12);
+  --border-strong: rgba(148, 179, 224, 0.22);
+  --txt: #eef2f9;
+  --txt-2: #b4c0d4;
+  --dim: #7c8aa3;
+  --cyan: #38bdf8;
+  --cyan-bright: #67e8f9;
+  --cyan-soft: rgba(56, 189, 248, 0.14);
+  --good: #34d399;
+  --good-soft: rgba(52, 211, 153, 0.14);
+  --vio: #a78bfa;
+  --vio-soft: rgba(167, 139, 250, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --bad: #fb7185;
+  --bad-soft: rgba(251, 113, 133, 0.14);
+  --slate: #475569;
+  --track: rgba(148, 179, 224, 0.09);
+  --radius: 14px;
+  --radius-sm: 9px;
+  --font: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+#local-model-panel { margin-bottom: 18px; }
+#model-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+#model-controls :is(input, select, button) {
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--txt);
+  font: inherit;
+  padding: .35rem .6rem;
+}
+#model-controls button:disabled { color: var(--dim); }
+#context-tokens { width: 8rem; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 70% 45% at 14% -8%, rgba(56, 189, 248, 0.11), transparent 65%),
+    radial-gradient(ellipse 60% 40% at 88% -6%, rgba(167, 139, 250, 0.09), transparent 65%),
+    linear-gradient(180deg, #070a11 0%, #090d17 100%);
+  color: var(--txt);
+  font: 14px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.shell {
+  max-width: 2120px;
+  margin: 0 auto;
+  padding: 20px 26px 36px;
+}
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.22));
+  border: 1px solid rgba(103, 232, 249, 0.32);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: grid;
+  place-items: center;
+  font: 700 14px/1 var(--mono);
+  color: var(--cyan-bright);
+  letter-spacing: -0.04em;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-sub {
+  font-size: 12.5px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+
+.live-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 22, 36, 0.86);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--txt-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-chip .label {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.sync-chip .val {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.sync-chip.stale {
+  border-color: rgba(251, 191, 36, 0.35);
+  color: var(--warn);
+}
+
+.sync-chip.offline {
+  border-color: rgba(251, 113, 133, 0.4);
+  color: var(--bad);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex: none;
+}
+
+.dot.ok { background: var(--good); box-shadow: 0 0 8px rgba(52, 211, 153, 0.75); }
+.dot.cyan { background: var(--cyan); box-shadow: 0 0 8px rgba(56, 189, 248, 0.75); }
+.dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(251, 191, 36, 0.75); }
+.dot.bad { background: var(--bad); box-shadow: 0 0 8px rgba(251, 113, 133, 0.75); }
+
+/* Grids */
+.grid {
+  display: grid;
+  gap: 16px;
+}
+
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g-charts { grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr); }
+
+.section-gap { margin-top: 16px; }
+
+/* Cards */
+.card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  min-width: 0;
+  box-shadow:
+    0 12px 30px -16px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  transition: border-color 0.2s ease;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+.card-accent-cyan::before,
+.card-accent-vio::before,
+.card-accent-good::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 18px; right: 18px;
+  height: 1px;
+  border-radius: 99px;
+  pointer-events: none;
+}
+
+.card-accent-cyan::before { background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.65), transparent); }
+.card-accent-vio::before { background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.65), transparent); }
+.card-accent-good::before { background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.65), transparent); }
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--txt-2);
+}
+
+.card-sub {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+
+/* Status pills */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.pill.cyan { background: var(--cyan-soft); color: var(--cyan-bright); border-color: rgba(56, 189, 248, 0.28); }
+.pill.ok { background: var(--good-soft); color: var(--good); border-color: rgba(52, 211, 153, 0.28); }
+.pill.vio { background: var(--vio-soft); color: var(--vio); border-color: rgba(167, 139, 250, 0.28); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: rgba(251, 191, 36, 0.3); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); border-color: rgba(251, 113, 133, 0.32); }
+.pill.muted { background: rgba(148, 179, 224, 0.08); color: var(--txt-2); border-color: var(--border); }
+
+/* Hero Goal Cards */
+.goal-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.hero-val {
+  font: 700 34px/1.05 var(--mono);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.hero-unit {
+  font: 500 13px/1 var(--font);
+  color: var(--dim);
+  letter-spacing: 0;
+}
+
+.hero-delta {
+  font: 600 12.5px/1.2 var(--mono);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta-good { color: var(--good); }
+.delta-warn { color: var(--warn); }
+.delta-bad { color: var(--bad); }
+.delta-cyan { color: var(--cyan); }
+.delta-dim { color: var(--dim); }
+
+.spark-wrap {
+  margin: 10px 0 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 10, 17, 0.5);
+  border: 1px solid rgba(148, 179, 224, 0.08);
+  padding: 6px 8px 4px;
+}
+
+.spark-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  color: var(--dim);
+  margin-bottom: 3px;
+}
+
+.spark-head .spark-ref {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--good);
+}
+
+.spark-wrap svg {
+  display: block;
+  width: 100%;
+  height: 38px;
+}
+
+.meter-scale {
+  display: flex;
+  justify-content: space-between;
+  font: 10px/1 var(--mono);
+  color: var(--dim);
+  margin-top: 5px;
+}
+
+.drift-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Target progress track with reference markers */
+.meter-wrap {
+  position: relative;
+  margin: 10px 0 8px;
+}
+
+.meter {
+  position: relative;
+  height: 8px;
+  background: var(--track);
+  border-radius: 999px;
+  overflow: visible;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+}
+
+.meter-fill.cyan { background: linear-gradient(90deg, #0284c7, #38bdf8, #67e8f9); box-shadow: 0 0 12px rgba(56, 189, 248, 0.4); }
+.meter-fill.vio { background: linear-gradient(90deg, #7c3aed, #a78bfa); box-shadow: 0 0 12px rgba(167, 139, 250, 0.35); }
+.meter-fill.good { background: linear-gradient(90deg, #059669, #34d399); box-shadow: 0 0 12px rgba(52, 211, 153, 0.35); }
+.meter-fill.warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.meter-fill.bad { background: linear-gradient(90deg, #e11d48, #fb7185); }
+
+.meter-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.meter-marker.target { background: var(--good); box-shadow: 0 0 6px rgba(52, 211, 153, 0.8); }
+.meter-marker.base { background: var(--warn); box-shadow: 0 0 6px rgba(251, 191, 36, 0.8); }
+
+.goal-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.goal-foot strong {
+  color: var(--txt-2);
+  font-weight: 600;
+}
+
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Machine cards */
+.machine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.machine-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.stale-tag {
+  font: 11px/1 var(--mono);
+  color: var(--dim);
+}
+
+.stale-tag.stale { color: var(--warn); }
+
+.alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.alert-banner.warn {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+}
+
+.alert-banner.bad {
+  background: rgba(251, 113, 133, 0.12);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fecdd3;
+}
+
+/* Gauges row */
+.gauges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.gauge-box {
+  background: rgba(7, 10, 17, 0.52);
+  border: 1px solid rgba(148, 179, 224, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 10px 10px 8px;
+  text-align: center;
+}
+
+.gauge-box svg {
+  display: block;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 170px;
+  height: 92px;
+}
+
+.gauge-meta {
+  font-size: 11.5px;
+  color: var(--dim);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Process list */
+.sub-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.proc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 10, 17, 0.52);
+  border: 1px solid rgba(148, 179, 224, 0.08);
+  font-size: 12px;
+}
+
+.proc-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.proc-name {
+  font-weight: 600;
+  color: var(--txt);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proc-args {
+  font: 11px/1.3 var(--mono);
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proc-age {
+  font: 600 11.5px/1 var(--mono);
+  color: var(--cyan);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  padding: 3px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Stat rows & pills */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-tile {
+  background: rgba(7, 10, 17, 0.52);
+  border: 1px solid rgba(148, 179, 224, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.stat-tile .k {
+  font-size: 11px;
+  color: var(--dim);
+  margin-bottom: 3px;
+}
+
+.stat-tile .v {
+  font: 650 14.5px/1.2 var(--mono);
+  color: var(--txt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-tile .s {
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+
+.kv-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+
+.kv-line .k { color: var(--txt-2); }
+.kv-line .v { font: 600 12.5px/1.2 var(--mono); color: var(--txt); }
+
+/* Terminal log strip */
+.log-box {
+  background: rgba(5, 8, 14, 0.78);
+  border: 1px solid rgba(148, 179, 224, 0.09);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font: 11.2px/1.45 var(--mono);
+  color: #9fb0c9;
+  max-height: 92px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}
+
+.log-box.empty {
+  color: var(--dim);
+  font-family: var(--font);
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* CU Chart inside Colab card */
+.mini-chart-box {
+  background: rgba(7, 10, 17, 0.55);
+  border: 1px solid rgba(148, 179, 224, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px 6px;
+}
+
+.mini-chart-box svg {
+  display: block;
+  width: 100%;
+  height: 118px;
+}
+
+/* Main Chart Cards */
+.chart-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.seg {
+  display: inline-flex;
+  background: rgba(7, 10, 17, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: 500 11.5px/1 var(--font);
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.seg button:hover { color: var(--txt); }
+
+.seg button.active {
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--cyan-bright);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.32);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--txt-2);
+  margin-bottom: 10px;
+}
+
+.leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.swatch.line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.chart-stage {
+  position: relative;
+  width: 100%;
+  min-height: 290px;
+}
+
+.chart-stage svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.drift-scroll {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.chart-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--dim);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Floating Tooltip */
+.tooltip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  background: rgba(9, 14, 24, 0.96);
+  border: 1px solid rgba(103, 232, 249, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 205px;
+  max-width: 310px;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65), 0 0 18px rgba(56, 189, 248, 0.1);
+  font-size: 12px;
+  color: var(--txt);
+}
+
+.tooltip.show {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.tt-title {
+  font: 650 12.5px/1.3 var(--mono);
+  color: var(--txt);
+  margin-bottom: 6px;
+  word-break: break-word;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-k { color: var(--dim); }
+.tt-v { text-align: right; font-family: var(--mono); color: var(--txt); font-weight: 550; }
+
+/* Rounding Experiments Table */
+.table-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(148, 179, 224, 0.09);
+  background: rgba(7, 10, 17, 0.45);
+}
+
+table.exp {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+table.exp th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  background: rgba(15, 22, 36, 0.92);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  user-select: none;
+}
+
+table.exp th.sortable {
+  cursor: pointer;
+}
+
+table.exp th.sortable:hover {
+  color: var(--txt);
+}
+
+table.exp th.num, table.exp td.num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+table.exp td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 179, 224, 0.07);
+  vertical-align: middle;
+}
+
+table.exp tbody tr:last-child td { border-bottom: 0; }
+
+table.exp tbody tr:hover {
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.tensor-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tensor-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--txt);
+}
+
+.q-badge {
+  font: 600 10.5px/1 var(--mono);
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(167, 139, 250, 0.13);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.25);
+}
+
+.chip {
+  display: inline-block;
+  font: 550 11.5px/1 var(--mono);
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(148, 179, 224, 0.08);
+  color: var(--txt-2);
+}
+
+.ratio-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ratio-bar-track {
+  width: 96px;
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(148, 179, 224, 0.1);
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+
+.ratio-bar-center {
+  position: absolute;
+  left: 36%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ratio-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+}
+
+.ratio-val {
+  min-width: 54px;
+  text-align: right;
+  font: 700 12.5px/1 var(--mono);
+}
+
+.empty-state {
+  padding: 26px 16px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.empty-state strong {
+  display: block;
+  color: var(--txt-2);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 179, 224, 0.18); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(148, 179, 224, 0.32); }
+
+/* Project & Model Deep Telemetry */
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stack-bar {
+  display: flex;
+  width: 100%;
+  height: 22px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(148, 179, 224, 0.08);
+  border: 1px solid rgba(148, 179, 224, 0.14);
+  gap: 1px;
+}
+.stack-seg {
+  height: 100%;
+  min-width: 2px;
+  transition: opacity .15s ease;
+  cursor: default;
+}
+.stack-seg:hover { opacity: 0.82; }
+.vram-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.vram-tile {
+  background: rgba(12, 20, 36, 0.65);
+  border: 1px solid rgba(148, 179, 224, 0.12);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.vram-tile .k { font-size: 11px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.vram-tile .v { font: 700 15px/1.25 var(--mono); color: var(--txt); margin-top: 3px; }
+.vram-tile .s { font: 500 11px/1 var(--mono); color: var(--txt-2); }
+.spec-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.spec-pill {
+  font: 550 11.5px/1.2 var(--mono);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(148, 179, 224, 0.08);
+  border: 1px solid rgba(148, 179, 224, 0.14);
+  color: var(--txt-2);
+}
+.spec-pill b { color: var(--txt); font-weight: 700; }
+.journey-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.journey-node {
+  background: rgba(12, 20, 36, 0.65);
+  border: 1px solid rgba(148, 179, 224, 0.12);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.journey-node.hi { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.07); }
+.journey-node.roof { border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.05); }
+.journey-node .v { font: 750 16px/1.1 var(--mono); color: var(--txt); }
+.journey-node .k { font-size: 11px; color: var(--dim); margin-top: 3px; line-height: 1.25; }
+.layer-chart-stage { width: 100%; height: 220px; position: relative; }
+.layer-chart-stage svg { width: 100%; height: 100%; display: block; }
+.anatomy-stage { width: 100%; height: 190px; position: relative; }
+.anatomy-stage svg { width: 100%; height: 100%; display: block; }
+.model-mix-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(148, 179, 224, 0.1);
+  min-width: 90px;
+  gap: 1px;
+}
+.branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.branch-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(12, 20, 36, 0.6);
+  border: 1px solid rgba(148, 179, 224, 0.12);
+}
+.branch-name { font: 700 12px/1.2 var(--mono); color: var(--cyan); white-space: nowrap; }
+.branch-msg { font-size: 12px; color: var(--txt-2); line-height: 1.3; flex: 1; }
+.branch-date { font: 500 11px/1.2 var(--mono); color: var(--dim); white-space: nowrap; }
+
+/* Live State (STATE.md) panel */
+.state-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.queue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 10, 17, 0.52);
+  border: 1px solid rgba(148, 179, 224, 0.1);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.queue-rank {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font: 700 11.5px/1 var(--mono);
+  background: var(--cyan-soft);
+  color: var(--cyan-bright);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+.queue-rank.landed {
+  background: var(--good-soft);
+  color: var(--good);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+.queue-body { min-width: 0; flex: 1; }
+.queue-title { font-weight: 650; color: var(--txt); }
+.queue-detail { color: var(--txt-2); margin-top: 2px; font-size: 12px; }
+.owner-cell { white-space: nowrap; }
+.files-cell { font-family: var(--mono); font-size: 11.5px; color: var(--cyan-bright); }
+.commit-sha { font: 700 11.5px/1.2 var(--mono); color: var(--vio); white-space: nowrap; }
+
+/* Responsive tuning */
+@media (max-width: 1180px) {
+  .g3, .g2, .state-lists { grid-template-columns: 1fr; }
+  .g-charts { grid-template-columns: 1fr; }
+  .shell { padding: 14px 16px 28px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">Q4</div>
+      <div>
+        <h1>Qwen4 on RTX 3070 <span class="pill cyan" id="conn-pill"><span class="dot cyan"></span>Live</span></h1>
+        <div class="brand-sub">Live speed, quality &amp; rounding telemetry across PC, Colab and VPS</div>
+      </div>
+    </div>
+    <div class="live-strip" id="sync-strip">
+      <div class="sync-chip" id="sync-pc"><span class="dot"></span><span class="label">PC</span><span class="val">–</span></div>
+      <div class="sync-chip" id="sync-colab"><span class="dot"></span><span class="label">Colab</span><span class="val">–</span></div>
+      <div class="sync-chip" id="sync-vps"><span class="dot"></span><span class="label">VPS</span><span class="val">–</span></div>
+    </div>
+  </header>
+
+  <section class="card" id="latest-panel" aria-labelledby="latest-title" style="margin-bottom:18px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <h2 class="card-title" id="latest-title" style="margin:0">Our Latest LLM · Qwen4-35B-A3B OBLITERATUS (4-bit)</h2>
+      <span id="latest-badge" style="font:600 12px/1 var(--mono);color:var(--good)"></span>
+    </div>
+    <div id="latest-summary" style="color:var(--txt-2);margin-bottom:12px"></div>
+    <div id="latest-metrics" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+      <div>
+        <div style="font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Progression (4-bit OBLITERATUS, 266K)</div>
+        <table class="tbl" style="width:100%"><thead><tr><th>Stage</th><th class="num">Cold tool</th><th class="num">15K read</th><th class="num">Decode</th><th class="num">Quality</th></tr></thead><tbody id="latest-milestones"></tbody></table>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Targets &amp; Live Compute</div>
+        <div id="latest-vps-build" style="font-size:13px;color:var(--txt-2);margin-bottom:8px"></div>
+        <ul id="latest-unlocks" style="margin:0;padding-left:18px;color:var(--txt-2);font-size:13px"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Live Coordination from STATE.md (single source of truth) -->
+  <section class="card card-accent-cyan" id="state-panel" aria-labelledby="state-title" style="margin-bottom:18px">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title" id="state-title">Live State · STATE.md</h2>
+        <div class="card-sub">Active resource ownership, recent landed work &amp; ordered convergence queue</div>
+      </div>
+      <div class="machine-head-right">
+        <span id="state-updated-pill"></span>
+        <span id="state-active-pill"></span>
+      </div>
+    </div>
+
+    <div class="sub-label"><span>Active Now</span><span class="mono" id="state-active-count">0 rows</span></div>
+    <div class="table-wrap">
+      <table class="exp" id="state-active-table">
+        <thead>
+          <tr>
+            <th>Area / Resource</th>
+            <th>Owner</th>
+            <th>Doing</th>
+            <th>Files / Session</th>
+            <th class="num">Updated</th>
+          </tr>
+        </thead>
+        <tbody id="state-active-body">
+          <tr><td colspan="5"><div class="empty-state"><strong>Reading STATE.md…</strong>Live thread ownership will appear here.</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="state-lists">
+      <div>
+        <div class="sub-label"><span>Open, In Order</span><span class="mono" id="state-open-count">0 queued</span></div>
+        <div class="queue-list" id="state-open-list">
+          <div class="empty-state">Waiting for STATE.md queue…</div>
+        </div>
+      </div>
+      <div>
+        <div class="sub-label"><span>Recent Landed</span><span class="mono" id="state-landed-count">0 items</span></div>
+        <div class="queue-list" id="state-landed-list">
+          <div class="empty-state">Waiting for STATE.md recent wins…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="local-model-panel" aria-labelledby="local-model-title">
+    <h2 class="card-title" id="local-model-title">Local model</h2>
+    <form id="model-controls">
+      <label>Model <select id="local-model"></select></label>
+      <button type="submit" value="load" disabled>Load</button>
+      <button type="submit" value="unload" disabled>Unload</button>
+      <label>Input tokens <input id="context-tokens" type="number" min="1" value="262144" required></label>
+      <button type="submit" value="context-test" disabled>Test recall</button>
+      <button type="submit" value="quality-test" disabled>Test coding and math</button>
+      <button type="submit" value="cancel" disabled>Cancel test</button>
+    </form>
+    <p id="local-model-status" role="status"></p>
+    <p id="local-model-result"></p>
+    <p id="local-model-timing"></p>
+    <div id="local-prefill-results"></div>
+  </section>
+
+  <!-- Row 1: The Three Goals -->
+  <section class="grid g3">
+    <!-- Goal 1: Speed -->
+    <article class="card card-accent-cyan">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Decode with a 256K slot</h2>
+          <div class="card-sub">Microbenchmark speed on the RTX 3070</div>
+        </div>
+        <span id="g-spd-pill"></span>
+      </div>
+      <div class="goal-top">
+        <div class="hero-val" id="g-spd-val">–<span class="hero-unit">tok/s</span></div>
+        <div class="hero-delta" id="g-spd-delta"></div>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter">
+          <div class="meter-fill cyan" id="g-spd-bar" style="width:0%"></div>
+        </div>
+        <div class="meter-scale"><span>0</span><span id="g-spd-max-lbl">160</span></div>
+      </div>
+      <div class="spark-wrap" id="g-spd-spark"></div>
+      <div class="goal-foot" id="g-spd-foot">Waiting for 256K benchmark runs…</div>
+    </article>
+
+    <!-- Goal 2: Drift -->
+    <article class="card card-accent-vio">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Drift from the full model</h2>
+          <div class="card-sub">KLD vs Q8_0 (lower is better) · target ≤ 0.080</div>
+        </div>
+        <span id="g-kld-pill"></span>
+      </div>
+      <div class="goal-top">
+        <div class="hero-val" id="g-kld-val">–<span class="hero-unit">KLD</span></div>
+        <div class="hero-delta" id="g-kld-delta"></div>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter">
+          <div class="meter-fill vio" id="g-kld-bar" style="width:0%"></div>
+          <div class="meter-marker base" id="g-kld-base-mark" style="left:35.6%" title="Unsloth baseline: 0.161"></div>
+          <div class="meter-marker target" id="g-kld-tgt-mark" style="left:68%" title="Target: ≤ 0.080"></div>
+        </div>
+        <div class="meter-scale"><span id="g-kld-max-lbl">0.25</span><span style="color:var(--warn)">Unsloth</span><span style="color:var(--good)">≤0.08</span><span>0.00</span></div>
+      </div>
+      <div class="spark-wrap" id="g-kld-spark"></div>
+      <div class="goal-foot" id="g-kld-foot">Waiting for drift evaluations…</div>
+    </article>
+
+    <!-- Goal 3: Context -->
+    <article class="card card-accent-good">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Context window (in &amp; out)</h2>
+          <div class="card-sub">Full 256K tokens fit on 8 GB VRAM</div>
+        </div>
+        <span id="g-ctx-pill"></span>
+      </div>
+      <div class="goal-top">
+        <div class="hero-val" id="g-ctx-val">256K<span class="hero-unit">tokens</span></div>
+        <div class="hero-delta" id="g-ctx-delta"></div>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter">
+          <div class="meter-fill good" id="g-ctx-bar" style="width:100%"></div>
+        </div>
+        <div class="meter-scale"><span>8K</span><span>64K</span><span>128K</span><span style="color:var(--good)">256K</span></div>
+      </div>
+      <div class="spark-wrap" id="g-ctx-spark"></div>
+      <div class="goal-foot" id="g-ctx-foot">Checking run context history…</div>
+    </article>
+  </section>
+
+  <!-- Row 2: Live Machine Telemetry -->
+  <section class="grid g3 section-gap">
+    <!-- Machine 1: PC -->
+    <article class="card machine-card">
+      <div class="card-head" style="margin-bottom:0">
+        <div>
+          <h2 class="card-title">Local PC · RTX 3070</h2>
+          <div class="card-sub">Live GPU telemetry &amp; active benchmarks</div>
+        </div>
+        <div class="machine-head-right">
+          <span class="stale-tag" id="pc-stale">–</span>
+          <span id="pc-pill"></span>
+        </div>
+      </div>
+
+      <div id="pc-game-banner" style="display:none"></div>
+
+      <div class="gauges">
+        <div class="gauge-box">
+          <svg id="gauge-util" viewBox="0 0 180 100"></svg>
+          <div class="gauge-meta" id="gauge-util-meta">GPU Load · Temp</div>
+        </div>
+        <div class="gauge-box">
+          <svg id="gauge-vram" viewBox="0 0 180 100"></svg>
+          <div class="gauge-meta" id="gauge-vram-meta">VRAM Used</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sub-label"><span>Active Processes</span><span class="mono" id="pc-proc-count">0</span></div>
+        <div class="proc-list" id="pc-procs"></div>
+      </div>
+
+      <div>
+        <div class="sub-label"><span>Latest Log</span><span class="mono" id="pc-log-name">–</span></div>
+        <pre class="log-box" id="pc-log"></pre>
+      </div>
+    </article>
+
+    <!-- Machine 2: Colab -->
+    <article class="card machine-card">
+      <div class="card-head" style="margin-bottom:0">
+        <div>
+          <h2 class="card-title">Colab GPU</h2>
+          <div class="card-sub">Compute budget, live sessions &amp; active job</div>
+        </div>
+        <div class="machine-head-right">
+          <span class="stale-tag" id="cb-stale">–</span>
+          <span id="cb-pill"></span>
+        </div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-tile">
+          <div class="k">Units left</div>
+          <div class="v" id="cb-bal">–</div>
+          <div class="s" id="cb-bal-sub">Colab CU</div>
+        </div>
+        <div class="stat-tile">
+          <div class="k">Burn rate</div>
+          <div class="v" id="cb-rate">–</div>
+          <div class="s" id="cb-runway">–</div>
+        </div>
+        <div class="stat-tile">
+          <div class="k">Sessions</div>
+          <div class="v" id="cb-sess">–</div>
+          <div class="s" id="cb-sess-sub">hardware</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="kv-line"><span class="k">Compute units remaining</span><span class="v" id="cb-cu-pct">–</span></div>
+        <div class="meter"><div class="meter-fill good" id="cb-cu-bar" style="width:0%"></div></div>
+      </div>
+
+      <div id="cb-gq-wrap" style="display:none">
+        <div class="kv-line"><span class="k">Active GPTQ progress</span><span class="v" id="cb-gq-txt">0 / 40</span></div>
+        <div class="meter"><div class="meter-fill cyan" id="cb-gq-bar" style="width:0%"></div></div>
+      </div>
+
+      <div>
+        <div class="sub-label"><span>Live Sessions &amp; Active Job</span><span class="mono" id="cb-log-name">idle</span></div>
+        <div class="proc-list" id="cb-sessions-list"></div>
+      </div>
+
+      <div id="cb-log-wrap" style="display:none">
+        <pre class="log-box" id="cb-log"></pre>
+      </div>
+
+      <div class="mini-chart-box">
+        <div class="sub-label" style="margin-bottom:4px">
+          <span>Compute Units Over Time</span>
+          <span class="mono" id="cb-hist-span">–</span>
+        </div>
+        <svg id="cu-chart"></svg>
+      </div>
+    </article>
+
+    <!-- Machine 3: VPS -->
+    <article class="card machine-card">
+      <div class="card-head" style="margin-bottom:0">
+        <div>
+          <h2 class="card-title">VPS · ssh gpu-host</h2>
+          <div class="card-sub">Live processes, disk free &amp; newest log</div>
+        </div>
+        <div class="machine-head-right">
+          <span class="stale-tag" id="vps-stale">–</span>
+          <span id="vps-pill"></span>
+        </div>
+      </div>
+
+      <div id="vps-err-banner" style="display:none"></div>
+
+      <div>
+        <div class="kv-line"><span class="k">Disk free (/srv/qwen4)</span><span class="v" id="vps-disk-txt">–</span></div>
+        <div class="meter"><div class="meter-fill cyan" id="vps-disk-bar" style="width:0%"></div></div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-tile">
+          <div class="k">CPU Load</div>
+          <div class="v" id="vps-load-1">–</div>
+          <div class="s" id="vps-load-sub">5m / 15m</div>
+        </div>
+        <div class="stat-tile">
+          <div class="k">RAM Free</div>
+          <div class="v" id="vps-ram">–</div>
+          <div class="s" id="vps-ram-sub">–</div>
+        </div>
+        <div class="stat-tile">
+          <div class="k">Newest Log</div>
+          <div class="v" id="vps-step">–</div>
+          <div class="s" id="vps-since">–</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sub-label"><span>Active Processes</span><span class="mono" id="vps-proc-count">0 active</span></div>
+        <div class="proc-list" id="vps-procs"></div>
+      </div>
+
+      <div>
+        <div class="sub-label"><span>Newest Log Tail</span><span class="mono" id="vps-log-state">–</span></div>
+        <pre class="log-box" id="vps-log"></pre>
+      </div>
+    </article>
+  </section>
+
+  <!-- Row 3: Deep Charts -->
+  <section class="grid g-charts section-gap">
+    <!-- Speed Chart -->
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Speed Runs on the RTX 3070</h2>
+          <div class="card-sub">Decode tokens/sec by benchmark run · hover any bar for full breakdown</div>
+        </div>
+        <div class="chart-controls">
+          <div class="seg" id="speed-filter" role="group" aria-label="Filter runs">
+            <button type="button" data-mode="last20" class="active">Last 20</button>
+            <button type="button" data-mode="256k">256K only</button>
+            <button type="button" data-mode="all">All runs</button>
+          </div>
+          <div class="seg" id="speed-axis" role="group" aria-label="X axis">
+            <button type="button" data-axis="order" class="active">Run #</button>
+            <button type="button" data-axis="time">Time</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span class="leg-item"><span class="swatch" style="background:var(--cyan)"></span>256K context (target)</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--warn)"></span>64K context</span>
+        <span class="leg-item"><span class="swatch" style="background:#526584"></span>8K context</span>
+        <span class="leg-item"><span class="swatch line" style="background:var(--good)"></span>Target zone ≥ 120 tok/s</span>
+      </div>
+
+      <div class="chart-stage" id="speed-stage">
+        <svg id="speed-chart"></svg>
+      </div>
+      <div class="chart-note" id="speed-note"></div>
+    </article>
+
+    <!-- Drift Chart -->
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Drift from Full Model (KLD vs Q8_0)</h2>
+          <div class="card-sub">Sorted best to worst · lower means closer to the unquantized model</div>
+        </div>
+        <span id="drift-count-pill"></span>
+      </div>
+
+      <div class="legend">
+        <span class="leg-item"><span class="swatch" style="background:var(--vio)"></span>Ours / GPTQ</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--warn)"></span>Unsloth baseline</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--cyan)"></span>VPS probes</span>
+        <span class="leg-item"><span class="swatch line" style="background:var(--good)"></span>Target ≤ 0.080</span>
+      </div>
+
+      <div class="drift-scroll" id="drift-stage">
+        <svg id="drift-chart"></svg>
+      </div>
+      <div class="drift-summary" id="drift-summary"></div>
+      <div class="chart-note" id="drift-note"></div>
+    </article>
+  </section>
+
+  <!-- Row 4: Rounding Experiments Table -->
+  <section class="card section-gap">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">Rounding Experiments</h2>
+        <div class="card-sub">Held-out layer output error vs Unsloth · ratio &gt; ×1.00 means our rounding has lower error</div>
+      </div>
+      <div class="table-summary">
+        <span id="sweep-stats"></span>
+        <div class="seg" id="sweep-filter" role="group" aria-label="Filter experiments">
+          <button type="button" data-filter="all" class="active">All</button>
+          <button type="button" data-filter="better">Better</button>
+          <button type="button" data-filter="worse">Worse</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="exp" id="sweep-table">
+        <thead>
+          <tr>
+            <th class="sortable" data-sort="tensor">Tensor / Quant</th>
+            <th class="sortable" data-sort="damp">Damp</th>
+            <th class="sortable" data-sort="held">Held-out</th>
+            <th class="num sortable" data-sort="unsloth">Unsloth error</th>
+            <th class="num sortable" data-sort="ours">Ours error</th>
+            <th class="num sortable" data-sort="ratio">Improvement ratio</th>
+          </tr>
+        </thead>
+        <tbody id="sweep-body">
+          <tr><td colspan="6"><div class="empty-state"><strong>Loading experiments…</strong>Waiting for Colab sweep results.</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Row 5: VRAM Budget & Step Anatomy -->
+  <section class="grid g2 section-gap">
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">RTX 3070 8 GB Memory Map</h2>
+          <div class="card-sub" id="vram-map-sub">Latest server memory breakdown at 256K context</div>
+        </div>
+        <span id="vram-map-pill"></span>
+      </div>
+      <div class="stack-bar" id="vram-stack"></div>
+      <div class="vram-grid" id="vram-tiles"></div>
+      <div class="chart-note" id="vram-note"></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Where Every Millisecond Goes</h2>
+          <div class="card-sub">Per-step time today vs hardware byte floor (3.4 tokens/step)</div>
+        </div>
+        <span id="anatomy-pill"></span>
+      </div>
+      <div class="legend">
+        <span class="leg-item"><span class="swatch" style="background:var(--cyan)"></span>Measured today (ms)</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--good)"></span>Hardware byte floor (ms)</span>
+      </div>
+      <div class="anatomy-stage"><svg id="anatomy-chart"></svg></div>
+      <div class="sub-label" style="margin-top:10px"><span>Speed Journey &amp; Roofline Targets</span><span class="mono">tok/s</span></div>
+      <div class="journey-strip" id="journey-strip"></div>
+    </article>
+  </section>
+
+  <!-- Row 6: Per-Layer Quant Rounding & Unsloth Quant Ladder -->
+  <section class="grid g2 section-gap">
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Per-Layer Expert Rounding (0–39)</h2>
+          <div class="card-sub">Held-out output error reduction vs Unsloth across all 40 MoE layers</div>
+        </div>
+        <div class="seg" id="gptq-pass-filter" role="group" aria-label="GPTQ pass">
+          <button type="button" data-pass="pass2" class="active">Pass 2 (d=1.0)</button>
+          <button type="button" data-pass="pass1">Pass 1 (d=0.01)</button>
+        </div>
+      </div>
+      <div class="legend">
+        <span class="leg-item"><span class="swatch" style="background:var(--cyan)"></span>Gate experts</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--vio)"></span>Up experts</span>
+        <span class="leg-item"><span class="swatch" style="background:var(--good)"></span>Down experts</span>
+        <span class="leg-item"><span class="swatch line" style="background:var(--warn)"></span>1.0× parity</span>
+      </div>
+      <div class="layer-chart-stage"><svg id="layer-chart"></svg></div>
+      <div class="chart-note" id="layer-note"></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Quant Ladder &amp; Local Model Files</h2>
+          <div class="card-sub">Quality vs expert size roofline, plus every GGUF on disk</div>
+        </div>
+        <div class="seg" id="quant-tab" role="group" aria-label="Quant view">
+          <button type="button" data-tab="ladder" class="active">Quant ladder</button>
+          <button type="button" data-tab="disk">On disk</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="quant-ladder-wrap">
+        <table class="exp">
+          <thead>
+            <tr>
+              <th>Quant</th>
+              <th class="num">KLD</th>
+              <th class="num">Top-1</th>
+              <th class="num">Acc</th>
+              <th class="num">Expert MiB</th>
+              <th class="num">Roofline</th>
+            </tr>
+          </thead>
+          <tbody id="quant-ladder-body"></tbody>
+        </table>
+      </div>
+      <div class="table-wrap" id="quant-disk-wrap" style="display:none">
+        <table class="exp">
+          <thead>
+            <tr>
+              <th>GGUF file</th>
+              <th class="num">Size</th>
+              <th class="num">Total BPW</th>
+              <th class="num">Expert BPW</th>
+              <th>Quant mix</th>
+            </tr>
+          </thead>
+          <tbody id="quant-disk-body"></tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+
+  <!-- Row 7: Quality Guardrails, Model Architecture & Engine Branches -->
+  <section class="grid g2 section-gap">
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Quality Guardrails &amp; Model Architecture</h2>
+          <div class="card-sub">Local task tests (HumanEval / GSM8K) and Qwen4-35B-A3B specs</div>
+        </div>
+        <span id="eval-count-pill"></span>
+      </div>
+      <div class="spec-pills" id="model-specs"></div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table class="exp">
+          <thead>
+            <tr>
+              <th>Run / Benchmark</th>
+              <th class="num">HumanEval</th>
+              <th class="num">GSM8K</th>
+              <th class="num">Decode tok/s</th>
+              <th class="num">Accept</th>
+            </tr>
+          </thead>
+          <tbody id="evals-body"></tbody>
+        </table>
+      </div>
+      <div class="sub-label" style="margin-top:12px"><span>Published Full-Model Benchmarks (Reference)</span></div>
+      <div class="spec-pills" id="pub-scores"></div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">PolyStrata Engine · Branches &amp; Commits</h2>
+          <div class="card-sub" id="repo-sub">research/external/PolyStrata</div>
+        </div>
+        <div class="machine-head-right">
+          <span id="repo-dirty-pill"></span>
+          <span id="branch-count-pill"></span>
+        </div>
+      </div>
+      <div class="branch-list" id="branch-list"></div>
+      <div class="sub-label" style="margin-top:12px"><span>Recent Commits</span><span class="mono" id="commit-count">–</span></div>
+      <div class="branch-list" id="commit-list"></div>
+    </article>
+  </section>
+</div>
+
+<div class="tooltip" id="tooltip" role="tooltip"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  // ---------- Safe helpers ----------
+  const esc = s => String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const num = (v, fallback = null) => {
+    const n = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  const fmtNum = (v, d = 1) => {
+    const n = num(v);
+    return n === null ? '–' : n.toFixed(d);
+  };
+
+  const fmtCtx = c => {
+    const n = num(c);
+    if (n === null) return '–';
+    if (n >= 1024) return Math.round(n / 1024) + 'K';
+    return String(n);
+  };
+
+  const fmtAge = sec => {
+    const s = num(sec);
+    if (s === null || s < 0) return '–';
+    if (s < 60) return `${Math.round(s)}s`;
+    if (s < 3600) {
+      const m = Math.floor(s / 60), r = Math.round(s % 60);
+      return r ? `${m}m ${r}s` : `${m}m`;
+    }
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return m ? `${h}h ${m}m` : `${h}h`;
+  };
+
+  function secsSinceClock(hms) {
+    if (!hms || typeof hms !== 'string') return null;
+    const m = hms.match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+    if (!m) return null;
+    const now = new Date();
+    const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const targetSec = (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]);
+    let diff = nowSec - targetSec;
+    if (diff < -43200) diff += 86400;
+    if (diff > 43200) diff -= 86400;
+    return Math.max(0, diff);
+  }
+
+  function fmtStale(hms) {
+    const s = secsSinceClock(hms);
+    if (s === null) return { text: 'no data', secs: null };
+    if (s < 5) return { text: 'just now', secs: s };
+    if (s < 60) return { text: `${s}s ago`, secs: s };
+    if (s < 3600) return { text: `${Math.floor(s / 60)}m ${s % 60}s ago`, secs: s };
+    return { text: `${Math.floor(s / 3600)}h ago`, secs: s };
+  }
+
+  function fmtIsoTime(ts) {
+    if (!ts) return 'No timestamp';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return String(ts);
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function fmtUnixTime(t) {
+    const d = new Date(t * 1000);
+    if (isNaN(d.getTime())) return '–';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  const pillHTML = (txt, cls = 'muted', withDot = false) =>
+    `<span class="pill ${cls}">${withDot ? `<span class="dot ${cls === 'muted' ? '' : cls}"></span>` : ''}${esc(txt)}</span>`;
+
+  // ---------- App state ----------
+  const ui = {
+    speedMode: 'last20',     // 'last20' | '256k' | 'all'
+    speedAxis: 'order',      // 'order' | 'time'
+    sweepFilter: 'all',      // 'all' | 'better' | 'worse'
+    sweepSort: { col: null, dir: -1 },
+    gptqPass: 'pass2',
+    quantTab: 'ladder',
+    lastJson: null,
+    lastData: null,
+    serverOk: true
+  };
+
+  // ---------- Tooltip controller ----------
+  const tipEl = $('tooltip');
+  let tipVisible = false;
+
+  function showTip(ev, html) {
+    tipEl.innerHTML = html;
+    tipEl.classList.add('show');
+    tipVisible = true;
+    moveTip(ev);
+  }
+
+  function moveTip(ev) {
+    if (!tipVisible) return;
+    const pad = 14;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const rect = tipEl.getBoundingClientRect();
+    let x = ev.clientX + pad;
+    let y = ev.clientY - rect.height / 2;
+    if (x + rect.width + 10 > vw) x = ev.clientX - rect.width - pad;
+    if (x < 10) x = 10;
+    if (y < 10) y = 10;
+    if (y + rect.height + 10 > vh) y = vh - rect.height - 10;
+    tipEl.style.left = x + 'px';
+    tipEl.style.top = y + 'px';
+  }
+
+  function hideTip() {
+    if (!tipVisible) return;
+    tipVisible = false;
+    tipEl.classList.remove('show');
+  }
+
+  // ---------- SVG Arc Gauge ----------
+  function renderGauge(svgId, valuePct, mainText, subText, accentColor) {
+    const svg = $(svgId);
+    const pct = clamp(num(valuePct, 0), 0, 100);
+    const cx = 90, cy = 86, r = 64;
+    const startAngle = Math.PI;
+    const endAngle = 0;
+    const sweepAngle = Math.PI * (pct / 100);
+
+    const pt = a => [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    const [sx, sy] = pt(startAngle);
+    const [ex, ey] = pt(endAngle);
+    const curAngle = startAngle - sweepAngle;
+    const [vx, vy] = pt(curAngle);
+    const trackD = `M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${r} ${r} 0 0 1 ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    const valD = pct > 0.2
+      ? `M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${r} ${r} 0 0 1 ${vx.toFixed(1)} ${vy.toFixed(1)}`
+      : '';
+
+    // Tick marks along outer arc
+    let ticks = '';
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI - (i / 10) * Math.PI;
+      const r1 = r + 7, r2 = r + (i % 5 === 0 ? 12 : 9.5);
+      const x1 = cx + r1 * Math.cos(a), y1 = cy - r1 * Math.sin(a);
+      const x2 = cx + r2 * Math.cos(a), y2 = cy - r2 * Math.sin(a);
+      ticks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(148,179,224,${i % 5 === 0 ? 0.34 : 0.16})" stroke-width="${i % 5 === 0 ? 1.4 : 1}"/>`;
+    }
+
+    const gradId = svgId + '-g';
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="${accentColor}" stop-opacity="0.65"/>
+          <stop offset="100%" stop-color="${accentColor}" stop-opacity="1"/>
+        </linearGradient>
+      </defs>
+      ${ticks}
+      <path d="${trackD}" fill="none" stroke="rgba(148,179,224,0.12)" stroke-width="11" stroke-linecap="round"/>
+      ${valD ? `<path d="${valD}" fill="none" stroke="url(#${gradId})" stroke-width="11" stroke-linecap="round"/>` : ''}
+      ${pct > 0.5 ? `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="4" fill="#eef2f9" stroke="${accentColor}" stroke-width="2"/>` : ''}
+      <text x="${cx}" y="${cy - 18}" text-anchor="middle" fill="#eef2f9" font-family="var(--mono)" font-size="22" font-weight="700">${esc(mainText)}</text>
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#7c8aa3" font-family="var(--font)" font-size="11">${esc(subText)}</text>
+    `;
+  }
+
+  // ---------- Sparklines for Hero Goals ----------
+  function renderSparkline(containerId, points, opts = {}) {
+    const el = $(containerId);
+    const W = Math.max(220, (el.clientWidth || 320) - 16);
+    const H = 38;
+    const padX = 6, padY = 6;
+    const headHtml = `<div class="spark-head"><span>${esc(opts.caption || '')}</span>${opts.refLabel ? `<span class="spark-ref" style="color:${opts.refColor || 'var(--good)'}">${esc(opts.refLabel)}</span>` : ''}</div>`;
+
+    if (!points || !points.length) {
+      el.innerHTML = `${headHtml}<svg viewBox="0 0 ${W} ${H}"><text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" fill="#64748b" font-size="11">${esc(opts.empty || 'No history yet')}</text></svg>`;
+      return;
+    }
+
+    const vals = points.map(p => p.v);
+    let lo = opts.min != null ? opts.min : Math.min(...vals);
+    let hi = opts.max != null ? opts.max : Math.max(...vals);
+    if (opts.ref != null) { lo = Math.min(lo, opts.ref); hi = Math.max(hi, opts.ref); }
+    if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+    const span = hi - lo;
+
+    const mapX = i => points.length === 1 ? W / 2 : padX + (i / (points.length - 1)) * (W - padX * 2);
+    const mapY = v => {
+      const ratio = (v - lo) / span;
+      return opts.invert
+        ? padY + ratio * (H - padY * 2)
+        : (H - padY) - ratio * (H - padY * 2);
+    };
+
+    const color = opts.color || '#38bdf8';
+    const gid = containerId + '-sg';
+    const coords = points.map((p, i) => [mapX(i), mapY(p.v), p]);
+
+    let refLine = '';
+    if (opts.ref != null) {
+      const ry = mapY(opts.ref);
+      refLine = `<line x1="0" x2="${W}" y1="${ry.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="${opts.refColor || '#34d399'}" stroke-opacity="0.55" stroke-dasharray="3 3" stroke-width="1"/>`;
+    }
+
+    let pathD = '', areaD = '';
+    if (coords.length > 1) {
+      pathD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
+      areaD = `${pathD} L${coords[coords.length - 1][0].toFixed(1)},${H} L${coords[0][0].toFixed(1)},${H} Z`;
+    }
+
+    const dots = coords.length <= 24
+      ? coords.map(([x, y, p]) =>
+          `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.hi ? 3.3 : 2.1}" fill="${p.c || color}" stroke="#070a11" stroke-width="1"/>`
+        ).join('')
+      : `<circle cx="${coords[coords.length - 1][0].toFixed(1)}" cy="${coords[coords.length - 1][1].toFixed(1)}" r="3.2" fill="${color}" stroke="#070a11" stroke-width="1.2"/>`;
+
+    el.innerHTML = `${headHtml}<svg viewBox="0 0 ${W} ${H}">
+      <defs>
+        <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${color}" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="${color}" stop-opacity="0.01"/>
+        </linearGradient>
+      </defs>
+      ${refLine}
+      ${areaD ? `<path d="${areaD}" fill="url(#${gid})"/>` : ''}
+      ${pathD ? `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      ${dots}
+    </svg>`;
+  }
+
+  // ---------- Colab CU History Chart (Real Axes + Interactive Tooltip) ----------
+  function renderCuChart(history, balance, rate) {
+    const svg = $('cu-chart');
+    const W = Math.max(260, svg.clientWidth || 360);
+    const H = 118;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    const valid = (history || []).filter(p => num(p.t) !== null && num(p.balance) !== null);
+    if (valid.length === 0) {
+      $('cb-hist-span').textContent = 'no samples';
+      svg.innerHTML = `<text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" fill="#7c8aa3" font-size="12">Unit history starts once Colab reports a balance</text>`;
+      return;
+    }
+
+    const t0 = valid[0].t, t1 = valid[valid.length - 1].t;
+    const spanMin = Math.max(0, (t1 - t0) / 60);
+    $('cb-hist-span').textContent = valid.length === 1
+      ? '1 sample'
+      : spanMin < 90
+        ? `${Math.round(spanMin)}m · ${valid.length} pts`
+        : `${(spanMin / 60).toFixed(1)}h · ${valid.length} pts`;
+
+    const pad = { top: 12, right: 12, bottom: 22, left: 42 };
+    const pw = W - pad.left - pad.right;
+    const ph = H - pad.top - pad.bottom;
+
+    const bals = valid.map(p => p.balance);
+    let lo = Math.min(...bals), hi = Math.max(...bals);
+    if (hi - lo < 0.25) {
+      const mid = (hi + lo) / 2;
+      lo = Math.max(0, mid - 0.5);
+      hi = mid + 0.5;
+    } else {
+      const m = (hi - lo) * 0.16;
+      lo = Math.max(0, lo - m);
+      hi = hi + m;
+    }
+
+    const xOf = t => valid.length === 1 || t1 === t0 ? pad.left + pw / 2 : pad.left + ((t - t0) / (t1 - t0)) * pw;
+    const yOf = b => pad.top + ph - ((b - lo) / (hi - lo)) * ph;
+
+    // Y ticks (3 nice ticks)
+    const yTicks = [lo, (lo + hi) / 2, hi];
+    let grid = '';
+    for (const v of yTicks) {
+      const y = yOf(v);
+      grid += `<line x1="${pad.left}" x2="${W - pad.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(148,179,224,0.1)" stroke-dasharray="2 3"/>`;
+      grid += `<text x="${pad.left - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#7c8aa3" font-family="var(--mono)" font-size="10">${v.toFixed(1)}</text>`;
+    }
+
+    // X ticks
+    let xAxis = `<line x1="${pad.left}" x2="${W - pad.right}" y1="${pad.top + ph}" y2="${pad.top + ph}" stroke="rgba(148,179,224,0.18)"/>`;
+    const xMarks = valid.length === 1 ? [t0] : [t0, (t0 + t1) / 2, t1];
+    xMarks.forEach((tm, idx) => {
+      const x = xOf(tm);
+      const anchor = idx === 0 ? 'start' : idx === xMarks.length - 1 ? 'end' : 'middle';
+      xAxis += `<text x="${x.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" fill="#7c8aa3" font-family="var(--mono)" font-size="10">${esc(fmtUnixTime(tm))}</text>`;
+    });
+
+    const pts = valid.map(p => ({ x: xOf(p.t), y: yOf(p.balance), raw: p }));
+    let lineD = '', areaD = '';
+    if (pts.length > 1) {
+      lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${(pad.top + ph).toFixed(1)} L${pts[0].x.toFixed(1)},${(pad.top + ph).toFixed(1)} Z`;
+    }
+
+    // Subsample hover targets if many points
+    const step = Math.max(1, Math.floor(pts.length / 48));
+    let hitDots = '';
+    pts.forEach((p, idx) => {
+      const isLast = idx === pts.length - 1;
+      if (idx % step !== 0 && !isLast) return;
+      const rVis = isLast ? 3.5 : (pts.length <= 20 ? 2.4 : 0);
+      if (rVis > 0) {
+        hitDots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rVis}" fill="${isLast ? '#67e8f9' : '#34d399'}" stroke="#070a11" stroke-width="1.2"/>`;
+      }
+      hitDots += `<circle class="cu-hit" data-i="${idx}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10" fill="transparent" style="cursor:pointer"/>`;
+    });
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="cu-area-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#34d399" stop-opacity="0.32"/>
+          <stop offset="100%" stop-color="#34d399" stop-opacity="0.01"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      ${xAxis}
+      ${areaD ? `<path d="${areaD}" fill="url(#cu-area-g)"/>` : ''}
+      ${lineD ? `<path d="${lineD}" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      ${hitDots}
+    `;
+
+    svg.querySelectorAll('.cu-hit').forEach(node => {
+      const p = valid[+node.dataset.i];
+      node.addEventListener('mouseenter', ev => {
+        const hrs = p.rate > 0 ? `${(p.balance / p.rate).toFixed(1)} h` : 'paused';
+        showTip(ev, `
+          <div class="tt-title"><span>Colab Units</span><span class="mono" style="color:var(--good)">${p.balance.toFixed(2)} CU</span></div>
+          <div class="tt-grid">
+            <span class="tt-k">Time</span><span class="tt-v">${esc(fmtUnixTime(p.t))}</span>
+            <span class="tt-k">Burn rate</span><span class="tt-v">${p.rate != null ? p.rate.toFixed(2) + ' /h' : '–'}</span>
+            <span class="tt-k">Est. runway</span><span class="tt-v">${esc(hrs)}</span>
+          </div>
+        `);
+      });
+      node.addEventListener('mousemove', moveTip);
+      node.addEventListener('mouseleave', hideTip);
+    });
+  }
+
+  // ---------- Main Chart 1: Speed Runs (10x upgraded) ----------
+  function ctxColor(ctx) {
+    const c = num(ctx, 0);
+    if (c >= 262144) return { fill: 'url(#bar-256k)', solid: '#38bdf8', text: '#67e8f9', tag: '256K' };
+    if (c >= 65536)  return { fill: 'url(#bar-64k)',  solid: '#fbbf24', text: '#fde68a', tag: '64K' };
+    return { fill: 'url(#bar-8k)', solid: '#526584', text: '#94a3b8', tag: fmtCtx(c) };
+  }
+
+  function renderSpeedChart(allRuns) {
+    const svg = $('speed-chart');
+    const stage = $('speed-stage');
+    const note = $('speed-note');
+    const W = Math.max(420, stage.clientWidth || 720);
+    const H = 315;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    const clean = (allRuns || []).filter(r => num(r.tps) !== null);
+    // Update button counts
+    const n256 = clean.filter(r => num(r.ctx, 0) >= 262144).length;
+    const btnAll = document.querySelector('#speed-filter button[data-mode="all"]');
+    const btn256 = document.querySelector('#speed-filter button[data-mode="256k"]');
+    if (btnAll) btnAll.textContent = `All (${clean.length})`;
+    if (btn256) btn256.textContent = `256K (${n256})`;
+
+    let items = clean;
+    if (ui.speedMode === '256k') items = clean.filter(r => num(r.ctx, 0) >= 262144);
+    else if (ui.speedMode === 'last20') items = clean.slice(-20);
+
+    let timeNote = '';
+    let useTimeAxis = false;
+    if (ui.speedAxis === 'time') {
+      const timed = items.filter(r => r.ts && !isNaN(new Date(r.ts).getTime()));
+      if (timed.length >= 2) {
+        items = timed;
+        useTimeAxis = true;
+      } else {
+        timeNote = timed.length === 1
+          ? 'Only 1 run in this view has a timestamp — showing run order until more timestamped runs finish.'
+          : 'No timestamps on these runs yet — showing run order.';
+      }
+    }
+
+    if (!items.length) {
+      svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#7c8aa3" font-size="13">${ui.speedMode === '256k' ? 'No 256K benchmark runs recorded yet' : 'No benchmark runs recorded yet'}</text>`;
+      note.innerHTML = `<span>Switch views above or wait for the next benchmark run to finish.</span>`;
+      return;
+    }
+
+    const pad = { top: 42, right: 20, bottom: items.length <= 24 ? 74 : 34, left: 54 };
+    const pw = W - pad.left - pad.right;
+    const ph = H - pad.top - pad.bottom;
+
+    const maxTps = Math.max(140, ...items.map(r => num(r.tps, 0)));
+    const yMax = Math.ceil(maxTps / 20) * 20;
+    const yOf = v => pad.top + ph - (clamp(v, 0, yMax) / yMax) * ph;
+
+    // Smart run label shortener: keeps distinguishing suffix visible
+    const shortRunLabel = (r, maxLen = 14) => {
+      let s = String(r.label || `#${(r.n ?? 0) + 1}`);
+      if (num(r.ctx, 0) >= 262144) s = s.replace(/^(ctx256_|c256k_)/i, '');
+      if (s.length <= maxLen) return s;
+      const head = Math.ceil((maxLen - 1) * 0.55);
+      const tail = maxLen - 1 - head;
+      return s.slice(0, head) + '…' + s.slice(-tail);
+    };
+
+    // Nice Y ticks
+    const step = yMax <= 160 ? 40 : 50;
+    const yTicks = [];
+    for (let v = 0; v <= yMax; v += step) yTicks.push(v);
+
+    let grid = '';
+    for (const v of yTicks) {
+      const y = yOf(v);
+      grid += `<line x1="${pad.left}" x2="${W - pad.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(148,179,224,${v === 0 ? 0.22 : 0.09})" ${v === 0 ? '' : 'stroke-dasharray="3 4"'}/>`;
+      grid += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#7c8aa3" font-family="var(--mono)" font-size="10.5">${v}</text>`;
+    }
+
+    // Y axis unit label
+    grid += `<text x="14" y="${pad.top + ph / 2}" transform="rotate(-90 14 ${pad.top + ph / 2})" text-anchor="middle" fill="#64748b" font-size="10.5" letter-spacing="0.04em">TOK / S</text>`;
+
+    // Target zone >= 120 tok/s: shaded band behind bars, dashed line & pill on top
+    const yTarget = yOf(120);
+    const targetZoneBg = `<rect x="${pad.left}" y="${pad.top}" width="${pw}" height="${Math.max(0, yTarget - pad.top).toFixed(1)}" fill="url(#target-zone-g)"/>`;
+    const targetOverlay = `
+      <g pointer-events="none">
+        <line x1="${pad.left}" x2="${W - pad.right}" y1="${yTarget.toFixed(1)}" y2="${yTarget.toFixed(1)}" stroke="#34d399" stroke-width="1.4" stroke-dasharray="5 4" opacity="0.9"/>
+        <rect x="${pad.left + 8}" y="${(yTarget - 20).toFixed(1)}" width="106" height="17" rx="4" fill="rgba(7, 14, 18, 0.92)" stroke="rgba(52, 211, 153, 0.5)"/>
+        <text x="${pad.left + 61}" y="${(yTarget - 8.5).toFixed(1)}" text-anchor="middle" fill="#34d399" font-family="var(--mono)" font-size="10" font-weight="600">120 tok/s target</text>
+      </g>
+    `;
+
+    // Find best 256K run in current view
+    let best256Idx = -1;
+    items.forEach((r, i) => {
+      if (num(r.ctx, 0) >= 262144) {
+        if (best256Idx === -1 || r.tps > items[best256Idx].tps) best256Idx = i;
+      }
+    });
+
+    let barsHtml = '';
+    let xLabelsHtml = '';
+    let bestCoord = null;
+
+    if (useTimeAxis) {
+      const times = items.map(r => new Date(r.ts).getTime());
+      const t0 = Math.min(...times), t1 = Math.max(...times);
+      const tSpan = Math.max(1000, t1 - t0);
+      const bw = clamp(pw / Math.max(items.length * 1.8, 8), 8, 28);
+
+      items.forEach((r, i) => {
+        const cx = pad.left + ((times[i] - t0) / tSpan) * (pw - bw) + bw / 2;
+        const y = yOf(r.tps);
+        const bh = Math.max(2, pad.top + ph - y);
+        const col = ctxColor(r.ctx);
+        const isBest = i === best256Idx;
+        if (isBest) bestCoord = { x: cx, y, r };
+        barsHtml += `<rect class="spd-bar" data-i="${i}" x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${col.fill}" stroke="${isBest ? '#67e8f9' : 'transparent'}" stroke-width="${isBest ? 1.6 : 0}" style="cursor:pointer"/>`;
+      });
+
+      const ticks = 4;
+      for (let k = 0; k <= ticks; k++) {
+        const tm = t0 + (k / ticks) * tSpan;
+        const x = pad.left + (k / ticks) * pw;
+        const anchor = k === 0 ? 'start' : k === ticks ? 'end' : 'middle';
+        xLabelsHtml += `<text x="${x.toFixed(1)}" y="${H - 12}" text-anchor="${anchor}" fill="#7c8aa3" font-family="var(--mono)" font-size="10">${esc(new Date(tm).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</text>`;
+      }
+    } else {
+      const n = items.length;
+      const slot = pw / n;
+      const dense = n > 45;
+      const gap = dense ? (slot > 3 ? 0.8 : 0) : Math.min(8, Math.max(2, slot * 0.22));
+      const bw = Math.max(1.5, slot - gap);
+
+      items.forEach((r, i) => {
+        const x = pad.left + i * slot + gap / 2;
+        const cx = x + bw / 2;
+        const y = yOf(r.tps);
+        const bh = Math.max(2, pad.top + ph - y);
+        const col = ctxColor(r.ctx);
+        const is256 = num(r.ctx, 0) >= 262144;
+        const isBest = i === best256Idx;
+        if (isBest) bestCoord = { x: cx, y, r };
+
+        barsHtml += `<rect class="spd-bar" data-i="${i}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${dense ? 1 : 3.5}" fill="${col.fill}" stroke="${isBest ? '#67e8f9' : 'transparent'}" stroke-width="${isBest ? 1.6 : 0}" style="cursor:pointer"/>`;
+
+        // For dense "all runs" view, put a glowing beacon dot on 256K runs so they pop out immediately
+        if (dense && is256) {
+          barsHtml += `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="#67e8f9" stroke="#070a11" stroke-width="1.2" pointer-events="none"/>`;
+        }
+
+        // Value label above bar in non-dense mode when readable
+        if (!dense && (is256 || n <= 12 || r.ctx >= 65536)) {
+          const ly = Math.max(pad.top + 10, y - 5);
+          if (!isBest) {
+            barsHtml += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${col.text}" font-family="var(--mono)" font-size="9.5" font-weight="600" pointer-events="none">${r.tps.toFixed(0)}</text>`;
+          }
+        }
+
+        // X axis labels
+        if (!dense) {
+          const shortLbl = shortRunLabel(r, n <= 10 ? 18 : 13);
+          xLabelsHtml += `<text x="${cx.toFixed(1)}" y="${(pad.top + ph + 13).toFixed(1)}" transform="rotate(-32 ${cx.toFixed(1)} ${(pad.top + ph + 13).toFixed(1)})" text-anchor="end" fill="${is256 ? '#67e8f9' : '#7c8aa3'}" font-family="var(--mono)" font-size="9.5">${esc(shortLbl)}</text>`;
+        }
+      });
+
+      if (dense) {
+        const tickCount = 6;
+        for (let k = 0; k <= tickCount; k++) {
+          const idx = Math.min(n - 1, Math.round((k / tickCount) * (n - 1)));
+          const x = pad.left + idx * slot + slot / 2;
+          const anchor = k === 0 ? 'start' : k === tickCount ? 'end' : 'middle';
+          xLabelsHtml += `<text x="${x.toFixed(1)}" y="${H - 12}" text-anchor="${anchor}" fill="#7c8aa3" font-family="var(--mono)" font-size="10">#${items[idx].n + 1}</text>`;
+        }
+      }
+    }
+
+    // Best 256K callout annotation (floats cleanly above the chart area or bar)
+    let anno = '';
+    if (bestCoord) {
+      const cleanName = shortRunLabel(bestCoord.r, 18);
+      const labelTxt = `★ Best 256K: ${bestCoord.r.tps.toFixed(1)} tok/s · ${cleanName}`;
+      const pillW = Math.min(290, Math.max(175, labelTxt.length * 6.3 + 20));
+      const pillH = 23;
+      const pillY = Math.min(pad.top - pillH - 8, Math.max(6, bestCoord.y - 46));
+      let pillX = bestCoord.x - pillW / 2;
+      pillX = clamp(pillX, pad.left + 4, W - pad.right - pillW - 4);
+      const lineEndY = pillY + pillH;
+      const anchorX = clamp(bestCoord.x, pillX + 14, pillX + pillW - 14);
+      anno = `
+        <line x1="${bestCoord.x.toFixed(1)}" y1="${(bestCoord.y - 4).toFixed(1)}" x2="${anchorX.toFixed(1)}" y2="${lineEndY.toFixed(1)}" stroke="#67e8f9" stroke-width="1.3" stroke-dasharray="2 2"/>
+        <circle cx="${bestCoord.x.toFixed(1)}" cy="${bestCoord.y.toFixed(1)}" r="4.2" fill="#67e8f9" stroke="#070a11" stroke-width="1.6"/>
+        <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="6" fill="rgba(8, 22, 34, 0.96)" stroke="rgba(103, 232, 249, 0.6)"/>
+        <text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 15).toFixed(1)}" text-anchor="middle" fill="#67e8f9" font-family="var(--mono)" font-size="10.5" font-weight="600">${esc(labelTxt)}</text>
+      `;
+    }
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="bar-256k" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#67e8f9"/>
+          <stop offset="100%" stop-color="#0284c7" stop-opacity="0.88"/>
+        </linearGradient>
+        <linearGradient id="bar-64k" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fcd34d"/>
+          <stop offset="100%" stop-color="#d97706" stop-opacity="0.82"/>
+        </linearGradient>
+        <linearGradient id="bar-8k" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#64748b" stop-opacity="0.85"/>
+          <stop offset="100%" stop-color="#334155" stop-opacity="0.55"/>
+        </linearGradient>
+        <linearGradient id="target-zone-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#34d399" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#34d399" stop-opacity="0.03"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      ${targetZoneBg}
+      ${barsHtml}
+      ${targetOverlay}
+      ${xLabelsHtml}
+      ${anno}
+    `;
+
+    // Bind rich hover tooltip
+    svg.querySelectorAll('.spd-bar').forEach(node => {
+      const r = items[+node.dataset.i];
+      const col = ctxColor(r.ctx);
+      node.addEventListener('mouseenter', ev => {
+        node.setAttribute('opacity', '0.88');
+        const vramPct = r.vram ? ` (${(r.vram / 8192 * 100).toFixed(0)}%)` : '';
+        showTip(ev, `
+          <div class="tt-title">
+            <span>${esc(r.label || `Run #${r.n + 1}`)}</span>
+            <span class="pill ${num(r.ctx, 0) >= 262144 ? 'cyan' : num(r.ctx, 0) >= 65536 ? 'warn' : 'muted'}" style="padding:1px 7px;font-size:10.5px">${esc(col.tag)}</span>
+          </div>
+          <div class="tt-grid">
+            <span class="tt-k">Decode speed</span><span class="tt-v" style="color:${col.text}">${fmtNum(r.tps, 2)} tok/s</span>
+            <span class="tt-k">Code speed</span><span class="tt-v">${r.code != null ? fmtNum(r.code, 2) + ' tok/s' : '–'}</span>
+            <span class="tt-k">Edit speed</span><span class="tt-v">${r.edit != null ? fmtNum(r.edit, 2) + ' tok/s' : '–'}</span>
+            <span class="tt-k">VRAM used</span><span class="tt-v">${r.vram != null ? `${r.vram} MiB${vramPct}` : '–'}</span>
+            <span class="tt-k">Run #</span><span class="tt-v">#${(r.n ?? 0) + 1}</span>
+            <span class="tt-k">Recorded</span><span class="tt-v">${esc(fmtIsoTime(r.ts))}</span>
+          </div>
+        `);
+      });
+      node.addEventListener('mousemove', moveTip);
+      node.addEventListener('mouseleave', () => {
+        node.removeAttribute('opacity');
+        hideTip();
+      });
+    });
+
+    const latest = items[items.length - 1];
+    note.innerHTML = `
+      <span>Showing <strong>${items.length}</strong> ${items.length === 1 ? 'run' : 'runs'} · latest: <span class="mono">${esc(latest.label || '#' + (latest.n + 1))}</span> (${fmtNum(latest.tps, 1)} tok/s @ ${fmtCtx(latest.ctx)})</span>
+      ${timeNote ? `<span style="color:var(--warn)">${esc(timeNote)}</span>` : ''}
+    `;
+  }
+
+  // ---------- Main Chart 2: Drift (Horizontal Sorted Bar Chart) ----------
+  function classifyDrift(k) {
+    const lbl = (k.label || '').toLowerCase();
+    if (/gptq|ours/.test(lbl)) return { kind: 'ours', fill: 'url(#kld-ours)', solid: '#a78bfa', text: '#c4b5fd' };
+    if (/^unsloth|session_unsloth/.test(lbl)) return { kind: 'base', fill: 'url(#kld-base)', solid: '#fbbf24', text: '#fde68a' };
+    if (/^dn_/.test(lbl)) return { kind: 'probe', fill: 'url(#kld-probe)', solid: '#38bdf8', text: '#67e8f9' };
+    if (/^up_/.test(lbl)) return { kind: 'probe', fill: 'url(#kld-probe-up)', solid: '#818cf8', text: '#a5b4fc' };
+    return { kind: 'other', fill: '#526584', solid: '#64748b', text: '#cbd5e1' };
+  }
+
+  function renderDriftChart(allKld, vpsProbesTotal) {
+    const svg = $('drift-chart');
+    const stage = $('drift-stage');
+    const note = $('drift-note');
+    const W = Math.max(340, stage.clientWidth - 6 || 460);
+
+    // Deduplicate identical label+source keeping latest
+    const map = new Map();
+    for (const item of (allKld || [])) {
+      if (num(item.kld) === null) continue;
+      map.set(`${item.source || ''}::${item.label || ''}`, item);
+    }
+    const items = Array.from(map.values()).sort((a, b) => a.kld - b.kld);
+
+    $('drift-count-pill').innerHTML = pillHTML(`${items.length} measured`, items.length ? 'vio' : 'muted');
+
+    if (!items.length) {
+      const H = 220;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.setAttribute('height', H);
+      svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#7c8aa3" font-size="13">Waiting for KLD evaluations from PC, Colab or VPS…</text>`;
+      note.textContent = 'Unsloth baseline (0.161) and our candidate checkpoints will appear here.';
+      return;
+    }
+
+    const baseItem = items.find(k => /^unsloth|session_unsloth/i.test(k.label || ''));
+    const baseKld = baseItem ? baseItem.kld : 0.161;
+    const targetKld = 0.08;
+
+    const rowH = items.length <= 6 ? 44 : 32;
+    const pad = { top: 34, right: 98, bottom: 30, left: 96 };
+    const innerH = Math.max(150, items.length * rowH);
+    const H = pad.top + innerH + pad.bottom;
+    const pw = Math.max(110, W - pad.left - pad.right);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('width', '100%');
+    svg.removeAttribute('height');
+
+    const maxKld = Math.max(0.24, baseKld * 1.18, ...items.map(k => k.kld * 1.12));
+    const xMax = Math.ceil(maxKld * 20) / 20;
+    const xOf = v => pad.left + (clamp(v, 0, xMax) / xMax) * pw;
+
+    // Grid ticks
+    const step = xMax <= 0.25 ? 0.05 : 0.1;
+    let grid = '';
+    for (let v = 0; v <= xMax + 1e-6; v += step) {
+      const x = xOf(v);
+      grid += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pad.top}" y2="${pad.top + innerH}" stroke="rgba(148,179,224,${v === 0 ? 0.22 : 0.08})" ${v === 0 ? '' : 'stroke-dasharray="3 4"'}/>`;
+      grid += `<text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#7c8aa3" font-family="var(--mono)" font-size="10">${v.toFixed(2)}</text>`;
+    }
+
+    // Target zone (0 to 0.08) + Unsloth reference line
+    const xTarget = xOf(targetKld);
+    const xBase = xOf(baseKld);
+    const refs = `
+      <rect x="${pad.left}" y="${pad.top}" width="${Math.max(0, xTarget - pad.left).toFixed(1)}" height="${innerH}" fill="rgba(52, 211, 153, 0.08)"/>
+      <line x1="${xTarget.toFixed(1)}" x2="${xTarget.toFixed(1)}" y1="${pad.top - 6}" y2="${pad.top + innerH}" stroke="#34d399" stroke-width="1.4" stroke-dasharray="4 4"/>
+      <text x="${xTarget.toFixed(1)}" y="${pad.top - 12}" text-anchor="middle" fill="#34d399" font-family="var(--mono)" font-size="9.8" font-weight="600">Target 0.08</text>
+      <line x1="${xBase.toFixed(1)}" x2="${xBase.toFixed(1)}" y1="${pad.top - 6}" y2="${pad.top + innerH}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 4" opacity="0.85"/>
+      <text x="${xBase.toFixed(1)}" y="${pad.top - 12}" text-anchor="middle" fill="#fbbf24" font-family="var(--mono)" font-size="9.8" font-weight="600">Unsloth ${baseKld.toFixed(3)}</text>
+    `;
+
+    let rowsHtml = '';
+    const barH = Math.min(20, rowH * 0.56);
+    items.forEach((k, i) => {
+      const cy = pad.top + i * rowH + rowH / 2;
+      const bw = Math.max(3, xOf(k.kld) - pad.left);
+      const cls = classifyDrift(k);
+      const lbl = (k.label || 'unknown').slice(0, 14);
+      const src = k.source ? ` · ${k.source}` : '';
+      const diffPct = baseKld > 0 ? ((k.kld - baseKld) / baseKld) * 100 : null;
+      const isBase = cls.kind === 'base';
+
+      let rightSub = '';
+      if (k.top != null) {
+        rightSub = `top ${k.top.toFixed(1)}%`;
+      } else if (!isBase && diffPct != null) {
+        rightSub = `${diffPct > 0 ? '+' : ''}${diffPct.toFixed(0)}% vs base`;
+      } else if (isBase) {
+        rightSub = 'baseline';
+      }
+
+      const rightColor = k.kld <= targetKld ? '#34d399' : (!isBase && k.kld < baseKld ? '#34d399' : (isBase ? '#fbbf24' : '#cbd5e1'));
+
+      rowsHtml += `
+        <g class="kld-row" data-i="${i}" style="cursor:pointer">
+          <rect x="0" y="${(cy - rowH / 2).toFixed(1)}" width="${W}" height="${rowH}" fill="transparent"/>
+          <text x="${pad.left - 8}" y="${(cy - 1).toFixed(1)}" text-anchor="end" fill="#eef2f9" font-family="var(--mono)" font-size="11.5" font-weight="600">${esc(lbl)}</text>
+          <text x="${pad.left - 8}" y="${(cy + 11).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="9.8">${esc(k.source || '')}</text>
+          <rect x="${pad.left}" y="${(cy - barH / 2).toFixed(1)}" width="${pw}" height="${barH}" rx="4" fill="rgba(148,179,224,0.06)"/>
+          <rect class="kld-bar" x="${pad.left}" y="${(cy - barH / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="4" fill="${cls.fill}"/>
+          <text x="${(W - pad.right + 10).toFixed(1)}" y="${(cy - 1).toFixed(1)}" fill="${rightColor}" font-family="var(--mono)" font-size="12" font-weight="700">${k.kld.toFixed(3)}</text>
+          <text x="${(W - pad.right + 10).toFixed(1)}" y="${(cy + 11).toFixed(1)}" fill="${!isBase && diffPct < 0 ? '#34d399' : '#7c8aa3'}" font-family="var(--mono)" font-size="9.8">${esc(rightSub)}</text>
+        </g>
+      `;
+    });
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="kld-ours" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#7c3aed"/>
+          <stop offset="100%" stop-color="#a78bfa"/>
+        </linearGradient>
+        <linearGradient id="kld-base" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#b45309"/>
+          <stop offset="100%" stop-color="#fbbf24"/>
+        </linearGradient>
+        <linearGradient id="kld-probe" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#0369a1"/>
+          <stop offset="100%" stop-color="#38bdf8"/>
+        </linearGradient>
+        <linearGradient id="kld-probe-up" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#4338ca"/>
+          <stop offset="100%" stop-color="#818cf8"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      ${refs}
+      ${rowsHtml}
+    `;
+
+    svg.querySelectorAll('.kld-row').forEach(node => {
+      const k = items[+node.dataset.i];
+      const delta = k.kld - baseKld;
+      const pct = baseKld > 0 ? (delta / baseKld) * 100 : null;
+      node.addEventListener('mouseenter', ev => {
+        node.querySelector('.kld-bar').setAttribute('opacity', '0.85');
+        showTip(ev, `
+          <div class="tt-title"><span>${esc(k.label)}</span><span class="pill muted" style="padding:1px 7px;font-size:10px">${esc(k.source || 'eval')}</span></div>
+          <div class="tt-grid">
+            <span class="tt-k">KLD vs Q8_0</span><span class="tt-v">${k.kld.toFixed(4)}</span>
+            <span class="tt-k">vs Unsloth (${baseKld.toFixed(3)})</span><span class="tt-v" style="color:${delta <= 0 ? 'var(--good)' : 'var(--bad)'}">${delta >= 0 ? '+' : ''}${delta.toFixed(4)}${pct != null ? ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)` : ''}</span>
+            <span class="tt-k">vs 0.080 target</span><span class="tt-v" style="color:${k.kld <= targetKld ? 'var(--good)' : 'var(--txt-2)'}">${k.kld <= targetKld ? 'On target' : '+' + (k.kld - targetKld).toFixed(4) + ' to go'}</span>
+            <span class="tt-k">Same top token</span><span class="tt-v">${k.top != null ? k.top.toFixed(1) + '%' : 'Not measured'}</span>
+          </div>
+        `);
+      });
+      node.addEventListener('mousemove', moveTip);
+      node.addEventListener('mouseleave', () => {
+        node.querySelector('.kld-bar').removeAttribute('opacity');
+        hideTip();
+      });
+    });
+
+    const vpsCount = items.filter(k => k.source === 'vps').length;
+    const bestOursItem = items.find(k => /gptq|ours/i.test(k.label || ''));
+    const bestOverall = items[0];
+    $('drift-summary').innerHTML = `
+      <div class="stat-tile">
+        <div class="k">Best Ours</div>
+        <div class="v" style="color:${bestOursItem ? (bestOursItem.kld < baseKld ? 'var(--good)' : 'var(--vio)') : 'var(--dim)'}">${bestOursItem ? bestOursItem.kld.toFixed(3) : '–'}</div>
+        <div class="s">${bestOursItem ? esc(bestOursItem.label) : 'pending'}</div>
+      </div>
+      <div class="stat-tile">
+        <div class="k">Unsloth Baseline</div>
+        <div class="v" style="color:var(--warn)">${baseKld.toFixed(3)}</div>
+        <div class="s">2-bit reference</div>
+      </div>
+      <div class="stat-tile">
+        <div class="k">Gap to 0.080</div>
+        <div class="v" style="color:${bestOverall && bestOverall.kld <= targetKld ? 'var(--good)' : 'var(--txt)'}">${bestOursItem ? (bestOursItem.kld <= targetKld ? 'Met' : '+' + (bestOursItem.kld - targetKld).toFixed(3)) : '+' + (baseKld - targetKld).toFixed(3)}</div>
+        <div class="s">lower is better</div>
+      </div>
+    `;
+    note.textContent = vpsCount === 0
+      ? `VPS shrink/grow probes (0 / ${vpsProbesTotal || 24}) will appear here automatically as scans finish.`
+      : `Includes ${vpsCount} VPS scan ${vpsCount === 1 ? 'result' : 'results'} alongside local & Colab checkpoints.`;
+  }
+
+  // ---------- Rounding Experiments Table ----------
+  function parseSweep(lines) {
+    const rows = [];
+    for (const l of (lines || [])) {
+      const m = l.match(/^(\S+)\s+(\S+)\s+damp\s+(\S+)\s+prior\s+(\S+)\s+held\s+([^:]+):\s*held-out output error unsloth\s+([\d.]+)\s*->\s*ours\s+([\d.]+)\s*\(x([\d.]+)\)/i);
+      if (!m) continue;
+      rows.push({
+        rawTensor: m[1],
+        tensor: m[1].replace(/\.weight$/, ''),
+        quant: m[2],
+        damp: num(m[3], m[3]),
+        dampStr: m[3],
+        prior: m[4],
+        held: m[5].trim(),
+        unsloth: num(m[6], 0),
+        ours: num(m[7], 0),
+        ratio: num(m[8], 0)
+      });
+    }
+    return rows;
+  }
+
+  function renderSweepTable(lines) {
+    const parsed = parseSweep(lines);
+    const tbody = $('sweep-body');
+    const statsEl = $('sweep-stats');
+
+    if (!parsed.length) {
+      statsEl.innerHTML = pillHTML('0 runs', 'muted');
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><strong>No rounding experiments yet</strong>Held-out error comparisons from Colab's sweep log will appear here automatically.</div></td></tr>`;
+      return;
+    }
+
+    const betterCount = parsed.filter(r => r.ratio >= 1.0).length;
+    const bestRatio = Math.max(...parsed.map(r => r.ratio));
+    statsEl.innerHTML =
+      pillHTML(`${betterCount} / ${parsed.length} better`, betterCount >= parsed.length / 2 ? 'ok' : 'warn') + ' ' +
+      pillHTML(`best ×${bestRatio.toFixed(2)}`, 'cyan');
+
+    let rows = parsed.slice();
+    if (ui.sweepFilter === 'better') rows = rows.filter(r => r.ratio >= 1.0);
+    else if (ui.sweepFilter === 'worse') rows = rows.filter(r => r.ratio < 1.0);
+
+    if (ui.sweepSort.col) {
+      const { col, dir } = ui.sweepSort;
+      rows.sort((a, b) => {
+        const av = a[col], bv = b[col];
+        if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+        return String(av).localeCompare(String(bv)) * dir;
+      });
+    } else {
+      // Show newest experiments first
+      rows.reverse();
+    }
+
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><strong>No rows match this filter</strong>Switch back to "All" to see all ${parsed.length} experiments.</div></td></tr>`;
+      return;
+    }
+
+    const maxGain = Math.max(0.5, ...parsed.map(r => Math.abs(r.ratio - 1)));
+
+    tbody.innerHTML = rows.map(r => {
+      const good = r.ratio >= 1.0;
+      const color = good ? 'var(--good)' : 'var(--bad)';
+      // Diverging bar anchored at 36% = x1.00
+      const anchor = 36;
+      let barLeft, barWidth;
+      if (good) {
+        const frac = clamp((r.ratio - 1) / maxGain, 0.04, 1);
+        barLeft = anchor;
+        barWidth = frac * (100 - anchor);
+      } else {
+        const frac = clamp((1 - r.ratio) / Math.max(0.35, maxGain * 0.6), 0.06, 1);
+        barWidth = frac * anchor;
+        barLeft = anchor - barWidth;
+      }
+
+      return `<tr>
+        <td>
+          <div class="tensor-cell">
+            <span class="tensor-name" title="${esc(r.rawTensor)}">${esc(r.tensor)}</span>
+            <span class="q-badge">${esc(r.quant)}</span>
+          </div>
+        </td>
+        <td><span class="chip">${esc(r.dampStr)}</span></td>
+        <td><span class="chip">${esc(r.held)}</span></td>
+        <td class="num" style="color:var(--txt-2)">${r.unsloth.toFixed(4)}</td>
+        <td class="num" style="color:${color};font-weight:600">${r.ours.toFixed(4)}</td>
+        <td class="num">
+          <div class="ratio-cell">
+            <div class="ratio-bar-track" title="1.00 = tie with Unsloth; right = better, left = worse">
+              <div class="ratio-bar-center"></div>
+              <div class="ratio-bar-fill" style="left:${barLeft.toFixed(1)}%;width:${barWidth.toFixed(1)}%;background:${color}"></div>
+            </div>
+            <span class="ratio-val" style="color:${color}">×${r.ratio.toFixed(2)}</span>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ---------- Friendly Process Parsing ----------
+  function describeProc(p) {
+    const name = p.name || 'process';
+    const cmd = p.cmd || '';
+    if (name.startsWith('strata-poly')) {
+      const port = (cmd.match(/--port\s+(\d+)/) || [])[1];
+      const model = (cmd.match(/--model\s+["']?([^"'\s]+)/) || [])[1];
+      const shortModel = model ? model.split(/[\\/]/).slice(-1)[0] : null;
+      const bits = [shortModel, port ? `port ${port}` : null].filter(Boolean);
+      return { role: 'PolyStrata Server', detail: bits.join(' · ') || cmd.slice(-70), dot: 'cyan' };
+    }
+    if (name.startsWith('llama-server')) {
+      const ctx = (cmd.match(/-c\s+(\d+)/) || [])[1];
+      const ub = (cmd.match(/-ub\s+(\d+)/) || [])[1];
+      const spec = (cmd.match(/--spec-type\s+(\S+)/) || [])[1];
+      const bits = [ctx ? `ctx ${fmtCtx(+ctx)}` : null, ub ? `ub ${ub}` : null, spec || null].filter(Boolean);
+      return { role: 'Model Server', detail: bits.join(' · ') || cmd.slice(-70), dot: 'cyan' };
+    }
+    if (/gateway\.py/i.test(cmd)) {
+      return { role: 'Qwen4 Gateway', detail: 'API router (gateway.py)', dot: 'ok' };
+    }
+    if (/bench[\\/]|draft|spec/i.test(cmd)) {
+      const ctx = (cmd.match(/-c"?\s*,?\s*"?(\d+)/) || [])[1];
+      return { role: 'Benchmark Runner', detail: ctx ? `Evaluating ${fmtCtx(+ctx)} context` : cmd.slice(-70), dot: 'vio' };
+    }
+    return { role: name, detail: cmd.slice(-80), dot: 'ok' };
+  }
+
+  // ---------- Staleness updater (lightweight text-only) ----------
+  function updateStaleness() {
+    const st = ui.lastData;
+    if (!st) return;
+    const u = st.updated || {};
+
+    const specs = [
+      { key: 'pc',    chip: 'sync-pc',    tag: 'pc-stale',  warnSec: 45 },
+      { key: 'colab', chip: 'sync-colab', tag: 'cb-stale',  warnSec: 180 },
+      { key: 'vps',   chip: 'sync-vps',   tag: 'vps-stale', warnSec: 180 }
+    ];
+
+    for (const s of specs) {
+      const f = fmtStale(u[s.key]);
+      const stale = f.secs !== null && f.secs > s.warnSec;
+      const chip = $(s.chip);
+      if (chip) {
+        chip.classList.toggle('stale', stale);
+        chip.classList.toggle('offline', !ui.serverOk);
+        chip.querySelector('.val').textContent = f.text;
+        const dot = chip.querySelector('.dot');
+        dot.className = 'dot ' + (!ui.serverOk ? 'bad' : f.secs === null ? '' : stale ? 'warn' : 'ok');
+      }
+      const tag = $(s.tag);
+      if (tag) {
+        tag.textContent = f.secs === null ? 'waiting' : `updated ${f.text}`;
+        tag.classList.toggle('stale', stale);
+      }
+    }
+  }
+
+  // ---------- Full Dashboard Render ----------
+  function renderAll(st) {
+    const pc = st.pc || {};
+    const cb = st.colab || {};
+    const vps = st.vps || {};
+    const runs = (pc.runs || []).filter(r => num(r.tps) !== null);
+    const allKld = [...(pc.kld || []), ...(cb.kld || []), ...(vps.results || [])].filter(k => num(k.kld) !== null);
+
+    // ===== Goal 1: Speed at 256K =====
+    const r256 = runs.filter(r => num(r.ctx, 0) >= 262144);
+    const r64 = runs.filter(r => num(r.ctx, 0) === 65536);
+    const r8 = runs.filter(r => num(r.ctx, 0) > 0 && num(r.ctx, 0) < 65536);
+    const best256 = r256.reduce((a, r) => !a || r.tps > a.tps ? r : a, null);
+    const best64 = r64.reduce((a, r) => !a || r.tps > a.tps ? r : a, null);
+    const best8 = r8.reduce((a, r) => !a || r.tps > a.tps ? r : a, null);
+
+    if (best256) {
+      $('g-spd-val').innerHTML = `${best256.tps.toFixed(1)}<span class="hero-unit">tok/s</span>`;
+      const spdScale = Math.max(160, Math.ceil(best256.tps * 1.15 / 20) * 20);
+      $('g-spd-bar').style.width = clamp(best256.tps / spdScale * 100, 0, 100).toFixed(1) + '%';
+      $('g-spd-max-lbl').textContent = String(spdScale);
+      $('g-spd-pill').textContent = '';
+      $('g-spd-delta').textContent = best64 ? `64K slot best ${best64.tps.toFixed(0)}` : '';
+      $('g-spd-foot').innerHTML = `<span>Best 256K: <strong class="mono">${esc(best256.label || '–')}</strong></span><span>${r256.length} ${r256.length === 1 ? 'run' : 'runs'} at 256K${best8 ? ` · 8K peak ${best8.tps.toFixed(0)}` : ''}</span>`;
+    } else {
+      $('g-spd-val').innerHTML = `–<span class="hero-unit">tok/s</span>`;
+      $('g-spd-bar').style.width = '0%';
+      $('g-spd-pill').innerHTML = pillHTML('Awaiting 256K run', 'muted');
+      $('g-spd-delta').innerHTML = best64
+        ? `<span class="delta-dim">64K best ${best64.tps.toFixed(1)} tok/s</span>`
+        : '';
+      $('g-spd-foot').textContent = 'No 256K benchmark run recorded yet.';
+    }
+
+    const spdSparkPts = r256.length >= 2
+      ? r256.slice(-24).map(r => ({ v: r.tps, hi: best256 && r.n === best256.n, c: '#38bdf8' }))
+      : runs.slice(-30).map(r => ({ v: r.tps, c: num(r.ctx, 0) >= 262144 ? '#38bdf8' : '#64748b' }));
+    renderSparkline('g-spd-spark', spdSparkPts, {
+      color: '#38bdf8',
+      min: 0,
+      caption: r256.length >= 2 ? `256K run trend (${r256.length})` : 'Recent speed trend',
+      empty: 'Speed trend will appear after runs complete'
+    });
+
+    // ===== Goal 2: Drift (KLD vs Q8_0, lower is better) =====
+    const oursKld = allKld.filter(k => /gptq|ours/i.test(k.label || ''));
+    const baseKldList = allKld.filter(k => /^unsloth|session_unsloth/i.test(k.label || ''));
+    const bestOurs = oursKld.reduce((a, k) => !a || k.kld < a.kld ? k : a, null);
+    const bestBase = baseKldList.reduce((a, k) => !a || k.kld < a.kld ? k : a, null);
+    const refBase = bestBase ? bestBase.kld : 0.161;
+    const primaryKld = bestOurs || bestBase;
+
+    if (primaryKld) {
+      const kVal = primaryKld.kld;
+      $('g-kld-val').innerHTML = `${kVal.toFixed(3)}<span class="hero-unit">KLD</span>`;
+      // Lower is better: map 0.25 (0%) -> 0.00 (100%)
+      const kScale = Math.max(0.25, Math.ceil(kVal * 1.15 * 20) / 20);
+      const toPct = v => clamp((kScale - v) / kScale * 100, 0, 100);
+      $('g-kld-bar').style.width = toPct(kVal).toFixed(1) + '%';
+      $('g-kld-base-mark').style.left = toPct(refBase).toFixed(1) + '%';
+      $('g-kld-tgt-mark').style.left = toPct(0.08).toFixed(1) + '%';
+      $('g-kld-max-lbl').textContent = kScale.toFixed(2);
+
+      if (bestOurs) {
+        const diffBase = bestOurs.kld - refBase;
+        const onTarget = bestOurs.kld <= 0.08;
+        const beatsBase = bestOurs.kld < refBase;
+        $('g-kld-bar').className = 'meter-fill ' + (onTarget ? 'good' : beatsBase ? 'vio' : 'warn');
+        $('g-kld-pill').innerHTML = pillHTML(
+          onTarget ? 'On target' : beatsBase ? 'Beats Unsloth' : 'Behind Unsloth',
+          onTarget ? 'ok' : beatsBase ? 'vio' : 'warn'
+        );
+        $('g-kld-delta').innerHTML =
+          `<span class="${beatsBase ? 'delta-good' : 'delta-bad'}">${diffBase >= 0 ? '+' : ''}${diffBase.toFixed(3)} vs Unsloth</span><br>` +
+          `<span class="delta-dim">${onTarget ? 'target met' : `${(bestOurs.kld - 0.08).toFixed(3)} above 0.080`}</span>`;
+        $('g-kld-foot').innerHTML = `<span>Ours (<strong class="mono">${esc(bestOurs.label)}</strong>): <strong class="mono">${bestOurs.kld.toFixed(3)}</strong></span><span>Unsloth baseline: <strong class="mono">${refBase.toFixed(3)}</strong></span>`;
+      } else {
+        $('g-kld-bar').className = 'meter-fill warn';
+        $('g-kld-pill').innerHTML = pillHTML('Baseline only', 'warn');
+        $('g-kld-delta').innerHTML = `<span class="delta-dim">Awaiting our eval</span><br><span class="delta-dim">must beat ${refBase.toFixed(3)}</span>`;
+        $('g-kld-foot').innerHTML = `<span>Unsloth baseline: <strong class="mono">${refBase.toFixed(3)}</strong></span><span>Target: <strong>≤ 0.080</strong></span>`;
+      }
+    } else {
+      $('g-kld-val').innerHTML = `–<span class="hero-unit">KLD</span>`;
+      $('g-kld-bar').style.width = '0%';
+      $('g-kld-pill').innerHTML = pillHTML('No eval yet', 'muted');
+      $('g-kld-delta').innerHTML = '';
+      $('g-kld-foot').textContent = 'Target ≤ 0.080 · Unsloth 2-bit baseline 0.161';
+    }
+
+    const kldSparkPts = allKld.slice(-20).map(k => ({
+      v: k.kld,
+      hi: bestOurs && k.label === bestOurs.label && k.kld === bestOurs.kld,
+      c: /gptq|ours/i.test(k.label || '') ? '#a78bfa' : /unsloth/i.test(k.label || '') ? '#fbbf24' : '#38bdf8'
+    }));
+    renderSparkline('g-kld-spark', kldSparkPts, {
+      color: '#a78bfa',
+      min: 0.04,
+      max: Math.max(0.22, ...kldSparkPts.map(p => p.v + 0.01)),
+      invert: true,
+      ref: 0.08,
+      refColor: '#34d399',
+      refLabel: '0.08 target',
+      caption: 'Evaluations (higher = better / lower KLD)',
+      empty: 'Drift history will populate as evals finish'
+    });
+
+    // ===== Goal 3: Context 256K =====
+    const maxCtx = runs.reduce((m, r) => Math.max(m, num(r.ctx, 0)), 0);
+    const latestRun = runs[runs.length - 1];
+    const best256Vram = r256.filter(r => num(r.vram) !== null).reduce((a, r) => !a || r.vram < a.vram ? r : a, null);
+    const has256 = maxCtx >= 262144;
+    $('g-ctx-val').innerHTML = `${has256 ? '256K' : fmtCtx(maxCtx || 262144)}<span class="hero-unit">tokens</span>`;
+    $('g-ctx-bar').style.width = clamp((maxCtx || 262144) / 262144 * 100, 0, 100).toFixed(1) + '%';
+    $('g-ctx-pill').innerHTML = pillHTML(has256 ? 'Verified at 256K' : 'Target 256K', has256 ? 'ok' : 'cyan');
+    $('g-ctx-delta').innerHTML = best256Vram
+      ? `<span class="delta-good">Min VRAM ${(best256Vram.vram / 1024).toFixed(2)} GB</span><br><span class="delta-dim">${r256.length} of ${runs.length} runs at 256K</span>`
+      : `<span class="delta-dim">${runs.length} total runs</span>`;
+    $('g-ctx-foot').innerHTML = latestRun
+      ? `<span>Latest run: <strong class="mono">${fmtCtx(latestRun.ctx)}</strong> (${esc(latestRun.label || '–')})</span><span>Target: <strong>256K in &amp; out</strong></span>`
+      : `<span>Target: <strong>256K in &amp; out</strong></span>`;
+
+    const ctxSparkPts = runs.slice(-40).map(r => ({
+      v: num(r.ctx, 0) / 1024,
+      c: num(r.ctx, 0) >= 262144 ? '#34d399' : num(r.ctx, 0) >= 65536 ? '#fbbf24' : '#475569'
+    }));
+    renderSparkline('g-ctx-spark', ctxSparkPts, {
+      color: '#34d399',
+      min: 0,
+      max: 270,
+      ref: 256,
+      refColor: '#34d399',
+      refLabel: '256K',
+      caption: 'Context window across last 40 runs',
+      empty: 'Context history will appear once runs exist'
+    });
+
+    // ===== Machine 1: Local PC =====
+    const gpu = pc.gpu || [];
+    const gUtil = num(gpu[0]);
+    const gMemUsed = num(gpu[1]);
+    const gMemTot = num(gpu[2]);
+    const gTemp = num(gpu[3]);
+
+    const utilColor = gUtil === null ? '#64748b' : gUtil >= 90 ? '#fb7185' : gUtil >= 60 ? '#38bdf8' : '#34d399';
+    renderGauge(
+      'gauge-util',
+      gUtil ?? 0,
+      gUtil !== null ? `${Math.round(gUtil)}%` : '–',
+      gTemp !== null ? `${Math.round(gTemp)}°C core` : 'GPU load',
+      utilColor
+    );
+    $('gauge-util-meta').textContent = gTemp !== null
+      ? `GPU Load · ${Math.round(gTemp)}°C (${gTemp >= 78 ? 'hot' : gTemp >= 65 ? 'warm' : 'cool'})`
+      : 'GPU Load';
+
+    const vramPct = (gMemUsed !== null && gMemTot > 0) ? (gMemUsed / gMemTot) * 100 : 0;
+    const vramColor = vramPct >= 93 ? '#fb7185' : vramPct >= 80 ? '#a78bfa' : '#38bdf8';
+    renderGauge(
+      'gauge-vram',
+      vramPct,
+      gMemUsed !== null ? `${(gMemUsed / 1024).toFixed(1)}G` : '–',
+      gMemTot > 0 ? `of ${(gMemTot / 1024).toFixed(0)} GB` : 'VRAM',
+      vramColor
+    );
+    $('gauge-vram-meta').textContent = (gMemUsed !== null && gMemTot > 0)
+      ? `${gMemUsed.toLocaleString()} / ${gMemTot.toLocaleString()} MiB (${Math.max(0, gMemTot - gMemUsed).toLocaleString()} free)`
+      : 'VRAM unavailable';
+
+    const games = pc.games || [];
+    const gameBanner = $('pc-game-banner');
+    if (games.length) {
+      gameBanner.style.display = 'block';
+      gameBanner.innerHTML = `<div class="alert-banner warn"><span>⚠</span><span>Game active (<strong>${esc(games.join(', '))}</strong>) — GPU is off-limits for benchmarks.</span></div>`;
+    } else {
+      gameBanner.style.display = 'none';
+      gameBanner.innerHTML = '';
+    }
+
+    const procs = pc.procs || [];
+    const isBench = procs.some(p => (p.name || '').startsWith('llama') || /bench/i.test(p.cmd || ''));
+    $('pc-pill').innerHTML = games.length
+      ? pillHTML('Game running', 'warn', true)
+      : isBench
+        ? pillHTML('Benchmarking', 'cyan', true)
+        : pillHTML('Idle', 'ok', true);
+
+    $('pc-proc-count').textContent = `${procs.length} active`;
+    if (procs.length) {
+      $('pc-procs').innerHTML = procs.slice(0, 4).map(p => {
+        const d = describeProc(p);
+        return `<div class="proc-item" title="${esc(p.cmd || p.name)}">
+          <div class="proc-main">
+            <div class="proc-name"><span class="dot ${d.dot}"></span>${esc(d.role)}</div>
+            <div class="proc-args">${esc(d.detail)}</div>
+          </div>
+          <span class="proc-age">${esc(fmtAge(p.age_s))}</span>
+        </div>`;
+      }).join('');
+    } else {
+      $('pc-procs').innerHTML = `<div class="proc-item" style="color:var(--dim)">No benchmark or model server running right now.</div>`;
+    }
+
+    const latestLogName = Array.isArray(pc.latest_log) ? pc.latest_log[0] : pc.latest_log?.name;
+    const latestLogLines = Array.isArray(pc.latest_log) ? pc.latest_log[1] : pc.latest_log?.lines;
+    if (latestLogName) {
+      $('pc-log-name').textContent = latestLogName;
+      const lines = (latestLogLines || []).filter(Boolean);
+      const logEl = $('pc-log');
+      logEl.classList.toggle('empty', !lines.length);
+      logEl.textContent = lines.length ? lines.join('\n') : 'Log file is currently empty.';
+    } else {
+      $('pc-log-name').textContent = 'none';
+      $('pc-log').classList.add('empty');
+      $('pc-log').textContent = 'No benchmark log file found yet.';
+    }
+
+    // ===== Machine 2: Colab GPU =====
+    const bal = num(cb.balance);
+    const rate = num(cb.rate);
+    const sessions = cb.sessions || [];
+    const sessionDetails = cb.session_details || [];
+    const gqLayers = num(cb.gptq_layers, 0);
+
+    $('cb-pill').innerHTML = cb.error
+      ? pillHTML('Colab error', 'bad', true)
+      : sessions.length
+        ? pillHTML(`Running · ${sessions.map(s => s[1]).join(', ')}`, 'ok', true)
+        : pillHTML('Idle (0 CU/h)', 'muted', true);
+
+    const cuScale = bal !== null ? Math.max(200, Math.ceil(bal / 200) * 200) : 200;
+    $('cb-bal').textContent = bal !== null ? bal.toFixed(1) : '–';
+    $('cb-bal-sub').textContent = bal !== null ? 'CU available' : 'waiting for Colab';
+    $('cb-rate').textContent = rate !== null ? `${rate.toFixed(2)}/h` : '–';
+    $('cb-runway').textContent = (bal !== null && rate > 0)
+      ? `~${(bal / rate).toFixed(1)} h left`
+      : (rate === 0 ? 'paused' : '–');
+    $('cb-sess').textContent = sessions.length ? sessions.map(s => s[0]).join(', ') : 'None';
+    $('cb-sess-sub').textContent = sessions.length ? sessions.map(s => s[1]).join(', ') : 'idle';
+
+    const cuPct = bal !== null ? clamp(bal / cuScale * 100, 0, 100) : 0;
+    $('cb-cu-pct').textContent = bal !== null ? `${bal.toFixed(2)} CU` : '–';
+    $('cb-cu-bar').style.width = cuPct.toFixed(1) + '%';
+    $('cb-cu-bar').className = 'meter-fill ' + (bal !== null && bal < 30 ? 'bad' : bal !== null && bal < 80 ? 'warn' : 'good');
+
+    const gqWrap = $('cb-gq-wrap');
+    if (gqWrap) {
+      if (gqLayers > 0) {
+        gqWrap.style.display = '';
+        const gqPct = clamp(gqLayers / 40 * 100, 0, 100);
+        const gqLabel = cb.gptq_pass ? `${cb.gptq_pass} · ` : '';
+        $('cb-gq-txt').textContent = `${gqLabel}${gqLayers} / 40 layers (${gqPct.toFixed(0)}%)`;
+        $('cb-gq-bar').style.width = gqPct.toFixed(1) + '%';
+        $('cb-gq-bar').className = 'meter-fill ' + (gqLayers >= 40 ? 'good' : 'cyan');
+      } else {
+        gqWrap.style.display = 'none';
+      }
+    }
+
+    const cbListEl = $('cb-sessions-list');
+    if (cbListEl) {
+      if (sessionDetails.length) {
+        cbListEl.innerHTML = sessionDetails.map(sd => {
+          const aj = sd.active_job || null;
+          const gpuInfo = sd.gpu
+            ? `${sd.gpu.util_pct ?? '?'}% · ${sd.gpu.vram_used_mib ?? '?'}/${sd.gpu.vram_total_mib ?? '?'} MiB · ${sd.gpu.temp_c ?? '?'}°C`
+            : (sd.ok === false ? (sd.error || 'unreachable') : 'no GPU stats');
+          const jobDesc = aj
+            ? `${aj.job_name || aj.script || 'job'} (${aj.status || (sd.alive ? 'running' : 'done')})`
+            : (sd.log_name ? `log: ${sd.log_name}` : 'no active_job.json');
+          const dotCls = sd.alive ? 'ok' : (sd.ok === false ? 'bad' : 'cyan');
+          const badge = sd.disk_free_gb != null ? `${sd.disk_free_gb}G free` : (sd.hardware || '');
+          return `<div class="proc-item">
+            <div class="proc-main">
+              <div class="proc-name"><span class="dot ${dotCls}"></span>${esc(sd.session)} <span class="chip">${esc(sd.hardware || '')}</span></div>
+              <div class="proc-args">${esc(jobDesc)} · ${esc(gpuInfo)}</div>
+            </div>
+            <span class="proc-age">${esc(badge)}</span>
+          </div>`;
+        }).join('');
+      } else if (sessions.length) {
+        cbListEl.innerHTML = sessions.map(([nm, hw]) =>
+          `<div class="proc-item"><div class="proc-main"><div class="proc-name"><span class="dot ok"></span>${esc(nm)}</div><div class="proc-args">${esc(hw)}</div></div></div>`
+        ).join('');
+      } else {
+        cbListEl.innerHTML = `<div class="proc-item" style="color:var(--dim)">No active Colab runtime — 0.00 CU/h burn.</div>`;
+      }
+    }
+
+    const cbLogTail = (cb.log_tail || []).filter(Boolean);
+    const cbLogWrap = $('cb-log-wrap');
+    if ($('cb-log-name')) $('cb-log-name').textContent = cb.log_name || (sessions.length ? 'connected' : 'idle');
+    if (cbLogWrap && $('cb-log')) {
+      if (cbLogTail.length) {
+        cbLogWrap.style.display = '';
+        $('cb-log').classList.remove('empty');
+        $('cb-log').textContent = cbLogTail.join('\n');
+      } else {
+        cbLogWrap.style.display = 'none';
+      }
+    }
+
+    renderCuChart(cb.cu_history || [], bal, rate);
+
+    // ===== Machine 3: VPS =====
+    const vpsProcs = vps.processes || [];
+    const vpsActiveJob = vps.active_job && typeof vps.active_job === 'object' ? vps.active_job : null;
+    $('vps-pill').innerHTML = vps.error
+      ? pillHTML('SSH error', 'bad', true)
+      : vpsProcs.length
+        ? pillHTML(`Running · ${vpsProcs.length} proc${vpsProcs.length === 1 ? '' : 's'}`, 'ok', true)
+        : vps.reachable
+          ? pillHTML('Idle', 'cyan', true)
+          : pillHTML('Waiting', 'muted', true);
+
+    const vpsErr = $('vps-err-banner');
+    if (vps.error) {
+      vpsErr.style.display = 'block';
+      vpsErr.innerHTML = `<div class="alert-banner bad"><span>!</span><span>${esc(vps.error)}</span></div>`;
+    } else {
+      vpsErr.style.display = 'none';
+      vpsErr.innerHTML = '';
+    }
+
+    const dFree = num(vps.disk_free_gb);
+    const dTot = num(vps.disk_total_gb);
+    if (dFree !== null && dTot > 0) {
+      const usedPct = clamp((dTot - dFree) / dTot * 100, 0, 100);
+      $('vps-disk-txt').textContent = `${dFree.toFixed(1)} GB free / ${dTot.toFixed(0)} GB (${(100 - usedPct).toFixed(0)}% free)`;
+      $('vps-disk-bar').style.width = usedPct.toFixed(1) + '%';
+      $('vps-disk-bar').className = 'meter-fill ' + (dFree < 15 ? 'bad' : dFree < 35 ? 'warn' : 'cyan');
+    } else {
+      $('vps-disk-txt').textContent = 'Waiting…';
+      $('vps-disk-bar').style.width = '0%';
+    }
+
+    const loadavg = Array.isArray(vps.loadavg) ? vps.loadavg : null;
+    const loadArr = vps.load || [];
+    const loadParts = loadavg ? loadavg.map(x => Number(x).toFixed(2)) : (loadArr[0] || '').trim().split(/\s+/).filter(Boolean);
+    $('vps-load-1').textContent = loadParts[0] || '–';
+    $('vps-load-sub').textContent = loadParts.length >= 3 ? `5m ${loadParts[1]} · 15m ${loadParts[2]}` : 'load avg';
+
+    const ramTot = num(vps.ram_total_gb);
+    const ramAvail = num(vps.ram_avail_gb);
+    $('vps-ram').textContent = ramAvail !== null ? `${ramAvail.toFixed(1)} GB` : '–';
+    $('vps-ram-sub').textContent = ramTot !== null ? `free of ${ramTot.toFixed(0)} GB` : 'memory';
+
+    const newestLog = vps.newest_log && typeof vps.newest_log === 'object' ? vps.newest_log : null;
+    const stepTxt = (vpsActiveJob && vpsActiveJob.job_name) || (newestLog && newestLog.name) || vps.step || '–';
+    $('vps-step').textContent = stepTxt;
+    $('vps-step').title = stepTxt;
+    $('vps-since').textContent = newestLog && newestLog.bytes != null
+      ? `${(newestLog.bytes / 1024).toFixed(1)} KB`
+      : (vps.models_gb != null ? `models ${vps.models_gb} GB` : '/srv/qwen4');
+
+    $('vps-proc-count').textContent = `${vpsProcs.length} active`;
+    if (vpsProcs.length) {
+      $('vps-procs').innerHTML = vpsProcs.slice(0, 4).map(p => {
+        const shortCmd = String(p.cmd || '').trim();
+        return `<div class="proc-item" title="${esc(shortCmd)}">
+          <div class="proc-main">
+            <div class="proc-name"><span class="dot ok"></span>PID ${esc(p.pid)} · CPU ${esc(p.cpu)}% · MEM ${esc(p.mem)}%</div>
+            <div class="proc-args">${esc(shortCmd)}</div>
+          </div>
+          <span class="proc-age">${esc(p.etime || '')}</span>
+        </div>`;
+      }).join('');
+    } else {
+      $('vps-procs').innerHTML = `<div class="proc-item" style="color:var(--dim)">No llama-* or job_obl_* process running right now.</div>`;
+    }
+
+    const vLog = (vps.newest_log_tail || vps.log || []).filter(Boolean);
+    const vLogEl = $('vps-log');
+    $('vps-log-state').textContent = newestLog ? `${newestLog.name} (${vLog.length} lines)` : (vLog.length ? `${vLog.length} lines` : 'idle');
+    vLogEl.classList.toggle('empty', !vLog.length);
+    vLogEl.textContent = vLog.length
+      ? vLog.join('\n')
+      : 'No log lines in /srv/qwen4/logs yet.';
+
+    // ===== Row 3 & Row 4 =====
+    renderSpeedChart(runs);
+    renderDriftChart(allKld, 0);
+    renderSweepTable(cb.sweep || []);
+    // ===== Row 5, 6, 7: Deep Project & Model Telemetry =====
+    renderProjectPanels(st.project || {}, st);
+    updateStaleness();
+  }
+
+  function renderProjectPanels(proj, rootData) {
+    const root = rootData || ui.lastData || {};
+    const facts = proj.facts || {};
+    const vram = proj.vram || null;
+
+    // --- VRAM Budget Map ---
+    const stackEl = $('vram-stack');
+    const tilesEl = $('vram-tiles');
+    if (vram && vram.parts_mib) {
+      const tot = num(vram.total_mib, 8192);
+      const p = vram.parts_mib;
+      const cacheMib = num(vram.moe_cache_mib, 0);
+      const items = [
+        { k: 'Dense + Draft weights', v: num(p.model, 0), c: '#38bdf8' },
+        { k: 'KV + Indexer cache', v: num(p.KV, 0) + num(p.RS, 0), c: '#a78bfa' },
+        { k: 'Compute work buffer', v: num(p.compute, 0) + num(p['layer input'], 0), c: '#fbbf24' },
+        { k: 'MoE expert cache', v: cacheMib, c: '#34d399' }
+      ];
+      const sumUsed = items.reduce((a, x) => a + x.v, 0);
+      const freeMib = Math.max(0, tot - sumUsed);
+      items.push({ k: 'Free / desktop headroom', v: freeMib, c: '#334155' });
+      $('vram-map-sub').textContent = `${vram.log || 'latest'} · context ${fmtCtx(vram.n_ctx)}`;
+      $('vram-map-pill').innerHTML = pillHTML(`Cache ${cacheMib} MiB`, cacheMib >= 2500 ? 'ok' : cacheMib >= 1500 ? 'cyan' : 'warn');
+      stackEl.innerHTML = items.filter(x => x.v > 0).map(x =>
+        `<div class="stack-seg" style="width:${(x.v / tot * 100).toFixed(2)}%;background:${x.c}" title="${esc(x.k)}: ${x.v} MiB (${(x.v / tot * 100).toFixed(1)}%)"></div>`
+      ).join('');
+      tilesEl.innerHTML = items.map(x =>
+        `<div class="vram-tile"><div class="k"><span class="swatch" style="background:${x.c}"></span>${esc(x.k)}</div><div class="v">${x.v.toLocaleString()} MiB</div><div class="s">${(x.v / tot * 100).toFixed(1)}% of 8 GB</div></div>`
+      ).join('');
+      $('vram-note').textContent = `More MoE expert cache directly cuts PCIe misses. Every 1 GB reclaimed from KV or compute buffers goes straight into expert cache.`;
+    } else {
+      stackEl.innerHTML = '';
+      tilesEl.innerHTML = `<div class="empty-state"><strong>No VRAM breakdown log yet</strong>Run bench/membreak.ps1 to populate.</div>`;
+    }
+
+    // --- Step Anatomy & Speed Journey ---
+    const anat = (facts.step_anatomy_ms && facts.step_anatomy_ms.parts) || [];
+    const anatSvg = $('anatomy-chart');
+    if (anat.length) {
+      const totToday = anat.reduce((a, x) => a + num(x.today, 0), 0);
+      const totFloor = anat.reduce((a, x) => a + num(x.floor, 0), 0);
+      $('anatomy-pill').innerHTML = pillHTML(`${totToday.toFixed(1)} ms → ${totFloor.toFixed(1)} ms floor`, 'cyan');
+      const W = anatSvg.clientWidth || 520, H = 190;
+      const padL = 175, padR = 54, padT = 10, padB = 20;
+      const innerW = Math.max(120, W - padL - padR);
+      const maxMs = Math.max(7, ...anat.map(x => num(x.today, 0)));
+      const rowH = (H - padT - padB) / anat.length;
+      let s = `<g font-family="var(--mono)" font-size="11">`;
+      [0, 2, 4, 6].forEach(t => {
+        if (t > maxMs) return;
+        const x = padL + (t / maxMs) * innerW;
+        s += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${H - padB}" stroke="rgba(148,179,224,0.12)" stroke-dasharray="2 3"/>`;
+        s += `<text x="${x}" y="${H - 5}" text-anchor="middle" fill="#7c93b4" font-size="10">${t} ms</text>`;
+      });
+      anat.forEach((p, i) => {
+        const y = padT + i * rowH;
+        const wT = (num(p.today, 0) / maxMs) * innerW;
+        const wF = (num(p.floor, 0) / maxMs) * innerW;
+        s += `<text x="${padL - 8}" y="${y + rowH * 0.56}" text-anchor="end" fill="#cbd5e1" font-family="var(--sans)" font-size="11.5">${esc(p.part)}</text>`;
+        s += `<rect x="${padL}" y="${y + 4}" width="${wT.toFixed(1)}" height="${Math.max(7, rowH * 0.34).toFixed(1)}" rx="3" fill="#38bdf8"/>`;
+        s += `<rect x="${padL}" y="${y + 4 + Math.max(7, rowH * 0.34) + 2}" width="${wF.toFixed(1)}" height="${Math.max(6, rowH * 0.28).toFixed(1)}" rx="3" fill="#34d399"/>`;
+        s += `<text x="${padL + wT + 6}" y="${y + rowH * 0.54}" fill="#94a3b8" font-size="10.5">${num(p.today, 0).toFixed(1)} / ${num(p.floor, 0).toFixed(1)}</text>`;
+      });
+      s += `</g>`;
+      anatSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      anatSvg.innerHTML = s;
+    }
+
+    const hist = facts.speed_history || [];
+    const lims = facts.limits || [];
+    const journeyEl = $('journey-strip');
+    const nodes = [
+      ...hist.map(h => ({ v: `${h.tps}`, k: h.step, cls: /256K/i.test(h.step) ? 'hi' : '' })),
+      ...lims.filter(l => /realistic|roofline/i.test(l.what)).slice(0, 3).map(l => ({ v: `${l.tps}`, k: l.what, cls: 'roof' }))
+    ];
+    journeyEl.innerHTML = nodes.map(n =>
+      `<div class="journey-node ${n.cls}"><div class="v">${esc(n.v)}</div><div class="k">${esc(n.k)}</div></div>`
+    ).join('');
+
+    // --- Per-Layer GPTQ Rounding Chart ---
+    const gRows = proj.gptq_layers || [];
+    const wantPass = ui.gptqPass === 'pass2' ? 'pass 2' : 'pass 1';
+    let filtered = gRows.filter(r => (r.pass || '').toLowerCase().includes(wantPass));
+    if (!filtered.length && gRows.length) filtered = gRows;
+    const lSvg = $('layer-chart');
+    if (filtered.length) {
+      const W = lSvg.clientWidth || 520, H = 220;
+      const padL = 42, padR = 16, padT = 16, padB = 26;
+      const innerW = Math.max(120, W - padL - padR);
+      const innerH = H - padT - padB;
+      const maxR = Math.max(2.0, Math.ceil(Math.max(...filtered.map(r => num(r.ratio, 1))) * 5) / 5);
+      const minR = 0.8;
+      const xOf = l => padL + (l / 39) * innerW;
+      const yOf = r => padT + (1 - (clamp(r, minR, maxR) - minR) / (maxR - minR)) * innerH;
+      let s = `<g font-family="var(--mono)" font-size="10">`;
+      [1.0, 1.5, 2.0, 2.5].filter(t => t <= maxR).forEach(t => {
+        const y = yOf(t);
+        const isBase = t === 1.0;
+        s += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${isBase ? 'rgba(251,191,36,0.55)' : 'rgba(148,179,224,0.12)'}" stroke-dasharray="${isBase ? '4 3' : '2 3'}"/>`;
+        s += `<text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="${isBase ? '#fbbf24' : '#7c93b4'}">×${t.toFixed(1)}</text>`;
+      });
+      [0, 10, 20, 30, 39].forEach(l => {
+        s += `<text x="${xOf(l)}" y="${H - 6}" text-anchor="middle" fill="#7c93b4">L${l}</text>`;
+      });
+      const colors = { gate: '#38bdf8', up: '#a78bfa', down: '#34d399' };
+      ['gate', 'up', 'down'].forEach(kind => {
+        const pts = filtered.filter(r => r.kind === kind).sort((a, b) => a.layer - b.layer);
+        if (!pts.length) return;
+        const dPath = pts.map((p, i) => `${i ? 'L' : 'M'}${xOf(p.layer).toFixed(1)},${yOf(p.ratio).toFixed(1)}`).join(' ');
+        s += `<path d="${dPath}" fill="none" stroke="${colors[kind]}" stroke-width="2" opacity="0.9"/>`;
+        pts.forEach(p => {
+          s += `<circle cx="${xOf(p.layer).toFixed(1)}" cy="${yOf(p.ratio).toFixed(1)}" r="2.7" fill="${colors[kind]}"><title>L${p.layer} ${kind} (${p.type}): ${p.unsloth} → ${p.ours} (×${p.ratio})</title></circle>`;
+        });
+      });
+      s += `</g>`;
+      lSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      lSvg.innerHTML = s;
+      const maxL = Math.max(...filtered.map(r => r.layer));
+      const avgR = filtered.reduce((a, r) => a + r.ratio, 0) / filtered.length;
+      $('layer-note').textContent = `Showing ${filtered[0].pass}: layers 0–${maxL} (${filtered.length} tensors), mean ×${avgR.toFixed(2)} lower output error than Unsloth.`;
+    } else {
+      lSvg.innerHTML = '';
+      $('layer-note').textContent = 'No per-layer GPTQ logs cached yet.';
+    }
+
+    // --- Quant Ladder & Disk GGUFs ---
+    const qRef = (facts.quant_reference && facts.quant_reference.rows) || [];
+    $('quant-ladder-body').innerHTML = qRef.length ? qRef.map(r => {
+      const hi = /ours/i.test(r.quant || '') ? ' style="background:rgba(56,189,248,0.08)"' : '';
+      return `<tr${hi}><td><b>${esc(r.quant)}</b></td><td class="num">${r.kld != null ? r.kld.toFixed(3) : '–'}</td><td class="num">${r.top1 != null ? r.top1.toFixed(1) + '%' : '–'}</td><td class="num">${r.acc != null ? r.acc.toFixed(1) + '%' : '–'}</td><td class="num">${r.expert_mib != null ? r.expert_mib.toFixed(2) : '–'}</td><td class="num">${r.roof_tps != null ? r.roof_tps + ' tok/s' : '–'}</td></tr>`;
+    }).join('') : `<tr><td colspan="6"><div class="empty-state">No quant reference table.</div></td></tr>`;
+
+    const diskModels = proj.models || [];
+    const typeColors = { IQ2_XXS: '#38bdf8', IQ2_XS: '#60a5fa', IQ2_S: '#818cf8', IQ3_XXS: '#a78bfa', IQ4_XS: '#c084fc', IQ4_NL: '#2dd4bf', Q4_K: '#34d399', Q5_K: '#fbbf24', Q6_K: '#fb923c', Q8_0: '#f472b6' };
+    $('quant-disk-body').innerHTML = diskModels.length ? diskModels.map(m => {
+      const name = (m.path || '').split('/').slice(-1)[0];
+      if (m.error) return `<tr><td>${esc(name)}</td><td colspan="4" style="color:var(--bad)">${esc(m.error)}</td></tr>`;
+      const mix = m.by_type_gb || {};
+      const totGb = Object.values(mix).reduce((a, b) => a + b, 0) || 1;
+      const bar = Object.entries(mix).slice(0, 6).map(([k, v]) =>
+        `<div style="width:${(v / totGb * 100).toFixed(1)}%;background:${typeColors[k] || '#64748b'}" title="${esc(k)}: ${v} GB"></div>`
+      ).join('');
+      const top2 = Object.entries(mix).slice(0, 2).map(([k, v]) => `${k} ${v}G`).join(', ');
+      return `<tr><td title="${esc(m.path)}">${esc(name)}</td><td class="num">${m.gb} GB</td><td class="num">${m.bpw ?? '–'}</td><td class="num">${m.expert_bpw ?? '–'}</td><td><div class="model-mix-bar">${bar}</div><div style="font:500 10.5px/1.2 var(--mono);color:var(--dim);margin-top:3px">${esc(top2)}</div></td></tr>`;
+    }).join('') : `<tr><td colspan="5"><div class="empty-state">Scanning models/…</div></td></tr>`;
+
+    // --- Live State from STATE.md ---
+    const ls = proj.live_state || root.live_state || {};
+    const lsFlag = ls.latest || proj.latest || {};
+    const activeRows = ls.active_now || proj.active_now || [];
+    const openQueue = ls.open_queue || proj.open_queue || [];
+    const recentLanded = ls.recent_landed || proj.recent_landed || [];
+
+    if ($('state-updated-pill')) {
+      $('state-updated-pill').innerHTML = ls.updated
+        ? pillHTML(`Updated ${ls.updated}`, 'muted')
+        : pillHTML('STATE.md not loaded', 'warn');
+    }
+    const busyCount = activeRows.filter(r => !r.is_idle).length;
+    if ($('state-active-pill')) {
+      $('state-active-pill').innerHTML = pillHTML(
+        busyCount ? `${busyCount} active` : 'All idle',
+        busyCount ? 'cyan' : 'ok',
+        true
+      );
+    }
+    if ($('state-active-count')) $('state-active-count').textContent = `${activeRows.length} rows`;
+    if ($('state-active-body')) {
+      $('state-active-body').innerHTML = activeRows.length ? activeRows.map(r => {
+        const ownerPill = r.is_idle
+          ? pillHTML(r.owner || 'free', 'ok')
+          : pillHTML(r.owner || 'claimed', 'cyan');
+        return `<tr>
+          <td><b>${esc(r.area || '–')}</b></td>
+          <td class="owner-cell">${ownerPill}</td>
+          <td>${esc(r.doing || '—')}</td>
+          <td class="files-cell">${esc(r.files || '—')}</td>
+          <td class="num" style="color:var(--dim)">${esc(r.updated || '–')}</td>
+        </tr>`;
+      }).join('') : `<tr><td colspan="5"><div class="empty-state">No rows found in STATE.md Active now table.</div></td></tr>`;
+    }
+    if ($('state-open-count')) $('state-open-count').textContent = `${openQueue.length} queued`;
+    if ($('state-open-list')) {
+      $('state-open-list').innerHTML = openQueue.length ? openQueue.map((item, idx) =>
+        `<div class="queue-item">
+          <span class="queue-rank">${esc(item.rank ?? (idx + 1))}</span>
+          <div class="queue-body">
+            <div class="queue-title">${esc(item.title || item.text || '')}</div>
+            ${item.detail ? `<div class="queue-detail">${esc(item.detail)}</div>` : ''}
+          </div>
+        </div>`
+      ).join('') : `<div class="empty-state">No open queue items in STATE.md.</div>`;
+    }
+    if ($('state-landed-count')) $('state-landed-count').textContent = `${recentLanded.length} landed`;
+    if ($('state-landed-list')) {
+      $('state-landed-list').innerHTML = recentLanded.length ? recentLanded.map(item =>
+        `<div class="queue-item">
+          <span class="queue-rank landed">✓</span>
+          <div class="queue-body">
+            <div class="queue-title">${esc(item.title || item.text || '')}</div>
+            ${item.detail ? `<div class="queue-detail">${esc(item.detail)}</div>` : ''}
+          </div>
+        </div>`
+      ).join('') : `<div class="empty-state">No recent landed items in STATE.md.</div>`;
+    }
+
+    // --- Latest LLM Tracker ---
+    const fl = facts.latest || {};
+    const fm = fl.metrics || {};
+    const wb = root.workbench || {};
+    const vps = root.vps || {};
+    const cbRoot = root.colab || {};
+    if ($('latest-title')) {
+      const titleSuffix = lsFlag.alias ? `${fl.name || 'Qwen4-35B-A3B'} (${lsFlag.alias})` : (fl.name || 'Qwen4-35B-A3B OBLITERATUS');
+      $('latest-title').textContent = `Our Latest LLM · ${titleSuffix}`;
+    }
+    if ($('latest-badge')) {
+      const live = wb.running ? `LIVE: ${wb.running}` : 'IDLE (auto-loads on chat)';
+      $('latest-badge').textContent = `${live} · ${(fl.context_slot || 266240).toLocaleString()} ctx`;
+    }
+    if ($('latest-summary')) {
+      const parts = [
+        lsFlag.model ? `Model: ${lsFlag.model}` : (fl.base_quant ? `Base: ${fl.base_quant}` : ''),
+        lsFlag.engine ? `Engine: ${lsFlag.engine}` : (fl.engine || ''),
+      ].filter(Boolean);
+      $('latest-summary').textContent = parts.join(' · ');
+    }
+    if ($('latest-metrics')) {
+      const ct = wb.chat_timings || {};
+      const key = ct['qwen4-09-obl-iq4-poly-q8ple'] ? 'qwen4-09-obl-iq4-poly-q8ple' : (ct['qwen4-jonslatest'] ? 'qwen4-jonslatest' : 'qwen4-obliterated-iq4');
+      const cold = (ct[key] && ct[key].cold) || {};
+      const warm = (ct[key] && ct[key].warm) || {};
+      const tiles = [
+        ['Cold load', `${cold.ready_s ?? fm.cold_load_s ?? '–'} s`],
+        ['15K prompt read', `${cold.prefill_s ?? fm.prefill_15k_s ?? '–'} s (${fm.prefill_15k_tps ?? '–'} tok/s)`],
+        ['Cold first tool', `${cold.first_answer_or_tool_s ?? fm.first_tool_s ?? '–'} s`],
+        ['Warm follow-up', `${warm.first_answer_or_tool_s ?? fm.warm_followup_s ?? '–'} s`],
+        ['Decode speed', `${fm.decode_tps_eval40 ?? '–'} tok/s eval · ${fm.decode_tps_chat ?? '–'} chat`],
+        ['Quality (40-task)', `${fm.quality_40_task ?? '–'}`],
+        ['VRAM expert cache', `${fl.vram_expert_cache_gib ?? '–'} GiB (MTP ${fm.mtp_accept_pct ?? '–'}% acc)`],
+        ['Context slot', `${fm.full_262k_recall ?? '266,240 tokens'}`],
+      ];
+      $('latest-metrics').innerHTML = tiles.map(([k, v]) =>
+        `<div style="background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px"><div style="font-size:11px;color:var(--dim)">${esc(k)}</div><div style="font:600 13px/1.3 var(--mono);color:var(--txt);margin-top:2px">${esc(v)}</div></div>`
+      ).join('');
+    }
+    if ($('latest-milestones')) {
+      const ms = fl.milestones || [];
+      $('latest-milestones').innerHTML = ms.map(m =>
+        `<tr><td>${esc(m.stage)}</td><td class="num">${esc(m.cold_tool_s)} s</td><td class="num">${esc(m.prefill_15k_s)} s</td><td class="num">${esc(m.decode_tps)} tok/s</td><td class="num">${esc(m.quality)}</td></tr>`
+      ).join('');
+    }
+    if ($('latest-vps-build')) {
+      const targetTxt = lsFlag.targets ? `Targets: ${lsFlag.targets}` : '';
+      const vpsSummary = vps.error
+        ? 'VPS unreachable'
+        : `VPS: ${(vps.processes || []).length} proc(s), ${vps.disk_free_gb != null ? vps.disk_free_gb + ' GB free' : 'disk n/a'}`;
+      const cbSummary = `Colab: ${(cbRoot.sessions || []).length} session(s)${cbRoot.balance != null ? `, ${cbRoot.balance.toFixed(1)} CU` : ''}`;
+      $('latest-vps-build').textContent = [targetTxt, `${vpsSummary} · ${cbSummary}`].filter(Boolean).join(' | ');
+    }
+    if ($('latest-unlocks')) {
+      const items = openQueue.length
+        ? openQueue.map(q => `${q.title}${q.detail ? ': ' + q.detail : ''}`)
+        : (fl.next_unlocks || []);
+      $('latest-unlocks').innerHTML = items.map(u => `<li>${esc(u)}</li>`).join('');
+    }
+
+    // --- Quality Evals, Model Specs & Published Scores ---
+    const mod = facts.model || {}, hw = facts.hardware || {};
+    const specs = [
+      mod.name && `<b>${esc(mod.name)}</b>`,
+      mod.params_total_b && `<b>${mod.params_total_b}B</b> total / <b>${mod.params_active_b}B</b> active`,
+      mod.layers && `<b>${mod.layers}</b> layers (${esc(mod.layout || '')})`,
+      mod.experts && `<b>${mod.experts}</b> experts (${esc(mod.experts_active || '')})`,
+      mod.ngram_embedding_b && `<b>${mod.ngram_embedding_b}B</b> PLE table in RAM`,
+      hw.gpu && `GPU: <b>${esc(hw.gpu)}</b>`,
+      hw.pcie_gbs_measured && `PCIe: <b>${hw.pcie_gbs_measured} GB/s</b>`
+    ].filter(Boolean);
+    $('model-specs').innerHTML = specs.map(s => `<span class="spec-pill">${s}</span>`).join('');
+
+    const evals = proj.evals || [];
+    $('eval-count-pill').innerHTML = pillHTML(`${evals.length} evals`, evals.length ? 'ok' : 'warn');
+    $('evals-body').innerHTML = evals.length ? evals.map(e => {
+      const s = e.summary || {};
+      const he = s.humaneval_total ? `${s.humaneval_pass}/${s.humaneval_total} (${s.humaneval_pct}%)` : '–';
+      const gs = s.gsm8k_total ? `${s.gsm8k_pass}/${s.gsm8k_total} (${s.gsm8k_pct}%)` : '–';
+      const tps = s.avg_decode_tps != null ? `${Number(s.avg_decode_tps).toFixed(1)}` : '–';
+      const acc = s.draft_accept_rate != null ? `${Number(s.draft_accept_rate).toFixed(1)}%` : '–';
+      return `<tr><td><b>${esc(e.label)}</b></td><td class="num">${esc(he)}</td><td class="num">${esc(gs)}</td><td class="num">${esc(tps)}</td><td class="num">${esc(acc)}</td></tr>`;
+    }).join('') : `<tr><td colspan="5"><div class="empty-state">No task eval JSON files yet.</div></td></tr>`;
+
+    const pub = (facts.published_scores && facts.published_scores.rows) || [];
+    $('pub-scores').innerHTML = pub.map(p => `<span class="spec-pill">${esc(p.bench)}: <b>${esc(p.score)}</b></span>`).join('');
+
+    // --- PolyStrata Engine Branches & Recent Commits ---
+    const branches = proj.branches || [];
+    const commits = proj.commits || [];
+    const dirtyCount = num(proj.dirty_count, 0);
+    if ($('repo-sub') && proj.repo) $('repo-sub').textContent = proj.repo;
+    if ($('repo-dirty-pill')) {
+      $('repo-dirty-pill').innerHTML = dirtyCount > 0
+        ? pillHTML(`${dirtyCount} modified`, 'warn')
+        : pillHTML('clean tree', 'ok');
+    }
+    $('branch-count-pill').innerHTML = pillHTML(`${branches.length} branch${branches.length === 1 ? '' : 'es'}`, 'cyan');
+    $('branch-list').innerHTML = branches.length ? branches.map(b =>
+      `<div class="branch-item"><span class="branch-name">${b.head === '*' ? '● ' : ''}${esc(b.name)}</span><span class="branch-msg">${esc(b.subject)}</span><span class="branch-date">${esc((b.date || '').slice(0, 16))}</span></div>`
+    ).join('') : `<div class="empty-state">No PolyStrata branches found.</div>`;
+
+    if ($('commit-count')) $('commit-count').textContent = `${commits.length} shown`;
+    if ($('commit-list')) {
+      $('commit-list').innerHTML = commits.length ? commits.slice(0, 6).map(c =>
+        `<div class="branch-item"><span class="commit-sha">${esc(c.sha)}</span><span class="branch-msg">${esc(c.subject)}</span><span class="branch-date">${esc((c.date || '').slice(0, 16))}</span></div>`
+      ).join('') : `<div class="empty-state">No recent commits found.</div>`;
+    }
+  }
+
+  // ---------- Controls Wiring ----------
+  $('speed-filter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn || btn.dataset.mode === ui.speedMode) return;
+    ui.speedMode = btn.dataset.mode;
+    $('speed-filter').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    if (ui.lastData) renderSpeedChart(((ui.lastData.pc || {}).runs || []));
+  });
+
+  $('speed-axis').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-axis]');
+    if (!btn || btn.dataset.axis === ui.speedAxis) return;
+    ui.speedAxis = btn.dataset.axis;
+    $('speed-axis').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    if (ui.lastData) renderSpeedChart(((ui.lastData.pc || {}).runs || []));
+  });
+
+  $('sweep-filter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-filter]');
+    if (!btn || btn.dataset.filter === ui.sweepFilter) return;
+    ui.sweepFilter = btn.dataset.filter;
+    $('sweep-filter').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    if (ui.lastData) renderSweepTable(((ui.lastData.colab || {}).sweep || []));
+  });
+
+  $('gptq-pass-filter').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-pass]');
+    if (!btn || btn.dataset.pass === ui.gptqPass) return;
+    ui.gptqPass = btn.dataset.pass;
+    $('gptq-pass-filter').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    if (ui.lastData) renderProjectPanels(ui.lastData.project || {}, ui.lastData);
+  });
+
+  $('quant-tab').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-tab]');
+    if (!btn || btn.dataset.tab === ui.quantTab) return;
+    ui.quantTab = btn.dataset.tab;
+    $('quant-tab').querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    $('quant-ladder-wrap').style.display = ui.quantTab === 'ladder' ? '' : 'none';
+    $('quant-disk-wrap').style.display = ui.quantTab === 'disk' ? '' : 'none';
+  });
+
+  document.querySelectorAll('#sweep-table th.sortable').forEach(th => {
+    th.addEventListener('click', () => {
+      const col = th.dataset.sort;
+      if (ui.sweepSort.col === col) ui.sweepSort.dir *= -1;
+      else { ui.sweepSort.col = col; ui.sweepSort.dir = col === 'tensor' || col === 'held' ? 1 : -1; }
+      document.querySelectorAll('#sweep-table th.sortable').forEach(h => {
+        h.textContent = h.textContent.replace(/ [▲▼]$/, '');
+      });
+      th.textContent += ui.sweepSort.dir > 0 ? ' ▲' : ' ▼';
+      if (ui.lastData) renderSweepTable(((ui.lastData.colab || {}).sweep || []));
+    });
+  });
+
+  // Debounced resize redraw (only re-renders charts when window width changes)
+  let resizeTimer = null;
+  let lastWidth = window.innerWidth;
+  window.addEventListener('resize', () => {
+    if (Math.abs(window.innerWidth - lastWidth) < 8) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      lastWidth = window.innerWidth;
+      if (ui.lastData) renderAll(ui.lastData);
+    }, 80);
+  });
+
+  const modelControls = $('model-controls');
+  const modelSelect = $('local-model');
+  let modelStatus;
+  let submittingModelAction = false;
+  let modelActionError = '';
+
+  function renderModelControls() {
+    if (!modelStatus) return;
+    const {models, running, loading, active_requests, job, chat_timings} = modelStatus;
+    if (JSON.stringify(models.map(model => model.id)) !== JSON.stringify([...modelSelect.options].map(option => option.value))) {
+      const previous = modelSelect.value;
+      modelSelect.replaceChildren(...models.map(model => new Option(model.name, model.id)));
+      if (models.some(model => model.id === previous)) modelSelect.value = previous;
+      else if (running) modelSelect.value = running;
+    }
+    for (const button of modelControls.querySelectorAll('button')) {
+      if (button.value === 'cancel') {
+        button.disabled = submittingModelAction || !['context-test', 'quality-test'].includes(job?.action) ||
+          job?.status !== 'running' || job.cancel_requested;
+      } else {
+        button.disabled = submittingModelAction || loading || job?.status === 'running' || active_requests > 0 ||
+          (button.value === 'unload' ? !running : !modelSelect.value);
+      }
+    }
+    $('local-model-status').textContent = [loading ? `Loading ${loading}` : running ? `Loaded ${running}` : 'Model unloaded',
+      active_requests ? `${active_requests} active request(s)` : '',
+      job ? `${job.action} ${job.status}${job.error ? `: ${job.error}` : ''}` : '',
+      job?.status === 'running' ? job.progress : '', modelActionError].filter(Boolean).join(' · ');
+    const checkpoint = models.find(model => model.id === modelSelect.value);
+    const matchesModel = run => [checkpoint?.id, checkpoint?.alias_of, checkpoint?.model].includes(run.model);
+    const history = (ui.lastData?.pc?.runs ?? []).flatMap(run =>
+      matchesModel(run) ? (run.context_probes ?? []) : []);
+    const context = job?.action === 'context-test' && job.model === modelSelect.value && job.result ? job.result : history.at(-1);
+    $('local-model-result').textContent = context ?
+      `Recall ${context.correct && context.rendered_tokens === context.prompt_tokens && context.prompt_tokens >= context.target_tokens ? 'passed' : 'failed'} at ${context.prompt_tokens.toLocaleString()} input tokens in ${context.wall_s} s. Returned ${JSON.stringify(context.answer)}.` : '';
+    const diagnostics = (ui.lastData?.pc?.runs ?? []).filter(run => matchesModel(run) && (run.prefill_diagnostic || run.eval));
+    $('local-prefill-results').replaceChildren(...diagnostics.slice(-6).map(run => {
+      const test = run.prefill_diagnostic;
+      const row = document.createElement('p');
+      if (run.eval) {
+        const score = run.eval;
+        row.textContent = `HumanEval ${score.humaneval_pass}/${score.humaneval_total} · GSM8K ${score.gsm8k_pass}/${score.gsm8k_total} · ${score.avg_decode_tps.toFixed(1)} tok/s`;
+        return row;
+      }
+      row.textContent = [
+        run.label, `${test.tokens.toLocaleString()} input tokens`,
+        test.prefill_ms != null ? `Prefill ${(test.prefill_ms / 1000).toFixed(2)} s` : '',
+        test.first_answer_s != null ? `First answer ${test.first_answer_s} s` : '',
+        test.error || (test.correct ? 'Exact recall passed' : 'Exact recall failed'),
+      ].filter(Boolean).join(' · ');
+      return row;
+    }));
+    const requests = Object.values({...chat_timings[checkpoint?.alias_of], ...chat_timings[modelSelect.value]});
+    $('local-model-timing').replaceChildren(...requests.map(timing => {
+      const row = document.createElement('div');
+      row.textContent = [
+        timing.load === 'cold' ? 'Cold process' : 'Model already loaded',
+        `${timing.ready_s} s to acquire model`,
+        timing.new_prompt_tokens != null ? `${timing.new_prompt_tokens.toLocaleString()} new input tokens` : '',
+        timing.prefill_s != null ? `Prefill ${timing.prefill_s} s` : '',
+        timing.first_reasoning_s != null ? `First reasoning ${timing.first_reasoning_s} s` : '',
+        timing.first_answer_or_tool_s != null ? `First answer or tool ${timing.first_answer_or_tool_s} s` : '',
+        `Request ${timing.wall_s} s`,
+      ].filter(Boolean).join(' · ');
+      return row;
+    }));
+  }
+
+  async function refreshModelControls() {
+    const response = await fetch('/admin/status', {cache: 'no-store'});
+    if (!response.ok) throw new Error(`Model status returned HTTP ${response.status}`);
+    modelStatus = await response.json();
+    renderModelControls();
+  }
+
+  modelSelect.addEventListener('change', renderModelControls);
+  modelControls.addEventListener('submit', async event => {
+    event.preventDefault();
+    const action = event.submitter.value;
+    const payload = ['unload', 'cancel'].includes(action) ? {} : {model: modelSelect.value};
+    if (action === 'context-test') payload.tokens = Number($('context-tokens').value);
+    submittingModelAction = true;
+    modelActionError = '';
+    renderModelControls();
+    try {
+      const response = await fetch(`/admin/${action}`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      await refreshModelControls();
+    } catch (error) {
+      modelActionError = error.message;
+    } finally {
+      submittingModelAction = false;
+      renderModelControls();
+    }
+  });
+
+  // ---------- Polling Loop (redraws only when status.json changes) ----------
+  async function poll() {
+    try {
+      const res = await fetch('/status.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const raw = await res.text();
+      if (!ui.serverOk) {
+        ui.serverOk = true;
+        $('conn-pill').className = 'pill cyan';
+        $('conn-pill').innerHTML = '<span class="dot cyan"></span>Live';
+      }
+      if (raw !== ui.lastJson) {
+        ui.lastJson = raw;
+        ui.lastData = JSON.parse(raw);
+        renderAll(ui.lastData);
+        if (ui.lastData.workbench) {
+          modelStatus = ui.lastData.workbench;
+          renderModelControls();
+        }
+      } else {
+        updateStaleness();
+      }
+    } catch (err) {
+      ui.serverOk = false;
+      $('conn-pill').className = 'pill bad';
+      $('conn-pill').innerHTML = '<span class="dot bad"></span>Server unreachable';
+      updateStaleness();
+    }
+  }
+
+  poll();
+  setInterval(poll, 5000);
+  setInterval(updateStaleness, 1000);
+})();
+</script>
+</body>
+</html>

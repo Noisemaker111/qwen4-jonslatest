@@ -1,0 +1,73 @@
+{
+  "name": "RTX 3070 8 GB + Ryzen 9 3900X (Jon's PC)",
+  "datasheet": {
+    "gpu": "NVIDIA GeForce RTX 3070 (GA104, 46 SMs, sm_86)",
+    "vram_gib": 8,
+    "vram_usable_gib": 6.8,
+    "vram_bw_gbs": 448,
+    "pcie": "4.0 x16",
+    "pcie_gbs": 31.5,
+    "fp32_tflops": 20.3,
+    "dp4a_tops": 40.6,
+    "int8_mma_tops": 162.6,
+    "fp16_mma_tflops": 40.6,
+    "cpu": "AMD Ryzen 9 3900X (12C/24T, Zen 2)",
+    "ram": "2 x DDR4-3200",
+    "ram_bw_gbs": 51.2,
+    "cpu_threads": 24,
+    "disk_gbs": 3.5,
+    "sources": [
+      "NVIDIA Ampere GA102/GA104 whitepaper (RTX 3070: 20.3 FP32 TFLOPS, 162.6 INT8 dense TOPS, 40.6 FP16-acc32 dense TFLOPS)",
+      "AMD 3900X spec page (dual-channel DDR4-3200)"
+    ],
+    "launch_host_us": 3.0,
+    "sync_roundtrip_us": 10.0,
+    "graph_replay_host_us": 3.0,
+    "graph_node_dev_us": 0.6,
+    "copy_issue_us": 3.0,
+    "small_h2d_sync_us": 15.0
+  },
+  "measured": {
+    "gpu": {
+      "gpu": "NVIDIA GeForce RTX 3070",
+      "sm": "8.6",
+      "sms": 46,
+      "vram_total_gib": 8.0,
+      "vram_free_gib": 6.69,
+      "launch_host_us": 6.952,
+      "launch_gpu_us": 6.641,
+      "sync_roundtrip_us": 11.44,
+      "event_sync_roundtrip_us": 12.05,
+      "event_query_us": 0.112,
+      "graph_replay_host_us": 7.691,
+      "graph_replay_dev_us_1": 7.706,
+      "graph_node_dev_us": 0.6543,
+      "graph_node_host_us": 0.69962,
+      "graph_replay_host_us_512": 336.223,
+      "h2d_pinned_gbs": 25.98,
+      "d2h_pinned_gbs": 23.8,
+      "h2d_pageable_gbs": 10.21,
+      "d2h_pageable_gbs": 9.44,
+      "small_h2d_sync_us": 24.19,
+      "small_d2h_sync_us": 26.7,
+      "copy_issue_us": 7.435,
+      "vram_read_gbs": 420.8,
+      "d2d_copy_gbs": 403.6,
+      "mapped_host_read_gbs": 25.41,
+      "fp32_fma_tflops": 21.79,
+      "dp4a_tops": 45.63,
+      "int8_mma_tops": 182.36,
+      "fp16_mma_tflops": 45.71
+    },
+    "ram_read_gbs": {
+      "6": 33.4,
+      "12": 34.3,
+      "24": 35.1
+    },
+    "cpu": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
+    "cpu_threads": 24,
+    "host": "my-pc",
+    "os": "Windows-11-10.0.26300-SP0",
+    "measured_at": "2026-12-05T23:23:47"
+  }
+}

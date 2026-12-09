@@ -1,0 +1,219 @@
+{
+  "_about": "Ordered Qwen4-35B-A3B checkpoints (qwen4-NN-what-it-tried) plus the alias qwen4-jonslatest (\"latest\", what Jon runs), which points at the one checkpoint marked \"latest\": true; served by gateway.py and listed in OpenCode as ollama/<id>. Every checkpoint serves 256K+ context.",
+  "checkpoints": [
+    {
+      "id": "qwen4-01-stock-iq4",
+      "name": "Qwen4 01: stock llama.cpp, IQ4_XS, CPU experts (~27 tok/s)",
+      "binary": "tools/llama-cpp/llama-server.exe",
+      "model": "models/qwen4-iq4xs/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+      "quant": "UD-IQ4_XS",
+      "args": ["-ngl", "99", "-cmoe", "--load-mode", "none", "-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on", "-t", "12"]
+    },
+    {
+      "id": "qwen4-02-iq2-cache-mtp",
+      "name": "Qwen4 02: stock llama.cpp, IQ2_XXS, GPU expert cache + MTP (~78 tok/s)",
+      "binary": "tools/llama-cpp/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-t", "12", "-ctk", "q8_0", "-ctv", "q8_0", "--load-mode", "none",
+               "--moe-cache-mib", "3000", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+    },
+    {
+      "id": "qwen4-03-dflash2-tap",
+      "name": "Qwen4 03: own build, DFlash2 mixed hyper-connection tap (~110 tok/s)",
+      "binary": "tools/llama-custom/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "env": {"Q4_DFLASH_TAP": "mixed"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-md", "models/dflash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"]
+    },
+    {
+      "id": "qwen4-04-zc-pcie",
+      "name": "Qwen4 04: zero-copy GPU host-expert misses, single CUDA graph (~144 tok/s)",
+      "binary": "tools/llama-custom/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "env": {"Q4_DFLASH_TAP": "mixed", "Q4_ZC": "1"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-md", "models/dflash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"]
+    },
+    {
+      "id": "qwen4-05-r9-gpu-sample",
+      "name": "Qwen4 05: Round 9 GPU sampling + slim draft (~150 tok/s at 8K)",
+      "binary": "tools/llama-custom/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "env": {"Q4_DFLASH_TAP": "mixed", "Q4_ZC": "1"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-md", "models/dflash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3",
+               "-bs", "--spec-draft-n-ubatch", "64"]
+    },
+    {
+      "id": "qwen4-06-256k-slim-buf",
+      "name": "Qwen4 06: 256K slim compute buffer + zero-copy sparse FA (~111 tok/s IQ2)",
+      "binary": "tools/llama-q4-ctx256/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "env": {"Q4_DFLASH_TAP": "mixed", "Q4_ZC": "1"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-b", "512", "-ub", "128", "-fitt", "512",
+               "-md", "models/dflash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3",
+               "-bs", "--spec-draft-n-ubatch", "64"]
+    },
+    {
+      "id": "qwen4-07-256k-suffix",
+      "name": "Qwen4 07: 256K + lossless suffix copy-drafting (~158 tok/s edit)",
+      "binary": "tools/llama-q4-suffix/llama-server.exe",
+      "model": "models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+      "quant": "UD-IQ2_XXS",
+      "env": {"Q4_DFLASH_TAP": "mixed", "Q4_ZC": "1"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-b", "512", "-ub", "128", "-fitt", "512",
+               "-md", "models/dflash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", "--spec-type", "ngram-suffix,draft-dflash2", "--spec-draft-n-max", "3",
+               "--spec-ngram-suffix-n-max", "6", "--spec-ngram-suffix-n-short", "0", "-bs", "--spec-draft-n-ubatch", "64"]
+    },
+    {
+      "id": "qwen4-08-obl-iq4-uva-mtp",
+      "context": 266240,
+      "name": "Qwen4 08: 4-bit OBLITERATUS, own llama.cpp UVA host-KV + embedded MTP (37.5 tok/s, 266K)",
+      "binary": "tools/llama-q4-uva-precopy/llama-server.exe",
+      "model": "models/qwen4-obliterated/UD-IQ4_XS-Q8PLE/Qwen4-35B-A3B-OBLITERATED-UD-IQ4_XS-Q8PLE-00001-of-00002.gguf",
+      "quant": "UD-IQ4_XS+Q8PLE",
+      "env": {"Q4_ZC": "1", "Q4_KV_HOST": "1", "Q4_UVA_MAX_GIB": "4", "Q4_FA_VEC": "1"},
+      "args": ["-ngl", "99", "-cmoe", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "--load-mode", "none", "--moe-cache-mib", "auto",
+               "-b", "1024", "-ub", "1024", "-fitt", "512",
+               "--jinja", "--chat-template-file", "tools/qwen4-gateway/qwen4-xhigh.jinja",
+               "--spec-type", "ngram-suffix,draft-mtp", "--spec-draft-n-max", "2", "--spec-draft-n-ubatch", "64",
+               "--spec-ngram-suffix-n-max", "6", "--spec-ngram-suffix-n-short", "0", "-bs"]
+    },
+    {
+      "id": "qwen4-09-obl-iq4-poly-q8ple",
+      "latest": true,
+      "aliases": ["jonmodel-fast"],
+      "engine_commit": "554d31b",
+      "backend": "polystrata",
+      "context": 266240,
+      "name": "Qwen4 09: 4-bit OBLITERATUS + Q8_0 PLE, unified PolyStrata (2.75 s load, 2,120 tok/s pp, 266K)",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/UD-IQ4_XS-Q8PLE/Qwen4-35B-A3B-OBLITERATED-UD-IQ4_XS-Q8PLE-00001-of-00002.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-iq4.json",
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_BASINKV_DEFER_FINALIZE": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1",
+        "STRATA_POLY_AHEAD_BATCH": "1",
+        "STRATA_POLY_HALVES_AHEAD": "1",
+        "STRATA_CPU_NO_X4": "1",
+        "STRATA_FATTN_PIECES": "1",
+        "STRATA_LAZY_SLOTS": "1"
+      },
+      "quant": "UD-IQ4_XS+Q8PLE"
+    },
+    {
+      "id": "qwen4-10-obl-q4-hq-poly",
+      "backend": "polystrata",
+      "context": 266240,
+      "name": "Qwen4 10: Custom Q4-HQ OBLITERATUS (Q8_0 output/embd/hc_up/PLE), unified PolyStrata (266K)",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/Q4-HQ/Qwen4-35B-A3B-OBLITERATED-Q4-HQ.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-q4-hq.json",
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_BASINKV_DEFER_FINALIZE": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1"
+      },
+      "quant": "Q4-HQ+Q8PLE"
+    },
+    {
+      "id": "qwen4-11-obl-dp4bit-poly",
+      "backend": "polystrata",
+      "context": 266240,
+      "name": "Qwen4 11: OBLITERATED DP-4bit-20G (IQ4_XS/Q5_K/Q6_K experts, 94.56% Same top-p) + Q8_0 PLE, unified PolyStrata (266K)",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/DP-4bit-20G/Qwen4-35B-A3B-OBLITERATED-DP-4bit-20G-00001-of-00002.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-dp4bit.json",
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_BASINKV_DEFER_FINALIZE": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1"
+      },
+      "quant": "DP-4bit-20G+Q8PLE"
+    },
+    {
+      "id": "qwen4-12-obl-q8-poly",
+      "backend": "polystrata",
+      "context": 266240,
+      "name": "Qwen4 12: Q8_0 OBLITERATED (quality yardstick) on latest's engine and launch, 36 GiB RAM experts",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/Q8_0-Q8PLE/Qwen4-35B-A3B-OBLITERATED-Q8_0-Q8PLE-00001-of-00002.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-q8.json",
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_BASINKV_DEFER_FINALIZE": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1",
+        "STRATA_POLY_AHEAD_BATCH": "1",
+        "STRATA_POLY_HALVES_AHEAD": "1",
+        "STRATA_CPU_NO_X4": "1",
+        "STRATA_FATTN_PIECES": "1"
+      },
+      "quant": "Q8_0+Q8PLE"
+    },
+    {
+      "id": "qwen4-13-obl-iq4-densekv",
+      "backend": "polystrata",
+      "context": 65536,
+      "name": "Qwen4 13: latest (09) with full attention instead of BasinKV, 64K context: quality A/B for long chats",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/UD-IQ4_XS-Q8PLE/Qwen4-35B-A3B-OBLITERATED-UD-IQ4_XS-Q8PLE-00001-of-00002.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-iq4-densekv.json",
+      "tests_settings": ["basinkv"],
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1",
+        "STRATA_POLY_AHEAD_BATCH": "1",
+        "STRATA_POLY_HALVES_AHEAD": "1",
+        "STRATA_CPU_NO_X4": "1"
+      },
+      "quant": "UD-IQ4_XS+Q8PLE"
+    },
+    {
+      "id": "qwen4-14-obl-dp-q6q8-poly",
+      "aliases": ["jonmodel-smart"],
+      "backend": "polystrata",
+      "context": 266240,
+      "name": "Qwen4 14: OBLITERATED DP-Q6Q8-29G (KLD 0.0230, Q8-grade quality) + Q8_0 PLE, unified PolyStrata (266K)",
+      "binary": "research/external/PolyStrata/engine/build/strata-poly.exe",
+      "model": "models/qwen4-obliterated/DP-Q6Q8-29G/Qwen4-35B-A3B-OBLITERATED-DP-Q6Q8-29G-00001-of-00002.gguf",
+      "config": "tools/qwen4-gateway/polystrata-obliterated-dp-q6q8.json",
+      "env": {
+        "STRATA_FAST_LOAD": "1",
+        "STRATA_BASINKV_DEFER_FINALIZE": "1",
+        "STRATA_KEEP_HRES": "1",
+        "STRATA_PINGPONG_STAGE": "1",
+        "STRATA_POLY_STAGED_TILES": "32,64,128",
+        "STRATA_BATCH_TELEMETRY": "1",
+        "STRATA_POLY_AHEAD_BATCH": "1",
+        "STRATA_POLY_HALVES_AHEAD": "1",
+        "STRATA_CPU_NO_X4": "1",
+        "STRATA_FATTN_PIECES": "1"
+      },
+      "quant": "DP-Q6Q8-29G+Q8PLE"
+    }
+  ]
+}

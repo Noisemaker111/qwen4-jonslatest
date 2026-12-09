@@ -1,0 +1,107 @@
+{
+  "_about": "Static reference facts, hardware rooflines, and latest baseline metrics for the dashboard. Live status, ownership, and ordered queue are read directly from STATE.md.",
+  "hardware": {
+    "gpu": "RTX 3070 8 GB",
+    "vram_gb": 8,
+    "vram_bw_gbs": 448,
+    "cpu": "Ryzen 9 3900X (12C/24T)",
+    "ram": "64 GB DDR4-3200",
+    "ram_bw_gbs": 51,
+    "pcie_gbs_measured": 24
+  },
+  "goals": {
+    "speed": "Unbounded — minimize cold first-talk and maximize decode tok/s on PolyStrata",
+    "quality": "KLD vs unquantized BF16 no worse than Q8_0's on the same backend (<= ~0.025) plus real frontier evals (GPQA Diamond, AIME, LiveCodeBench)",
+    "context_min": 262144,
+    "context_target": 524288
+  },
+  "latest": {
+    "name": "Qwen4-35B-A3B OBLITERATUS (Latest)",
+    "alias": "ollama/qwen4-jonslatest -> ollama/qwen4-09-obl-iq4-poly-q8ple",
+    "base_quant": "UD-IQ4_XS + hardlinked Q8_0 PLE (42.3 GB: 19.5 GB routed experts, 2.5 GB dense, 21.8 GB Q8_0 PLE in RAM)",
+    "engine": "PolyStrata (strata-poly, branch jonslatest) BasinKV (4096 resident, cap 16, quest, int8) + embedded blk.40 MTP, --batch 3, always loaded",
+    "context_slot": 266240,
+    "vram_expert_cache_gib": 3.4,
+    "metrics": {
+      "cold_load_s": 2.06,
+      "prefill_15k_s": 7.07,
+      "prefill_15k_tps": 2131,
+      "first_reasoning_s": 11.33,
+      "first_tool_s": 12.38,
+      "decode_tps_chat": "73.5 solo, 124 total at 4 chats",
+      "decode_tps_eval40": 83.3,
+      "decode_tps_15k_exact": 72.6,
+      "mtp_accept_pct": 83.3,
+      "quality_40_task": "38-40/40; GPQA Diamond 87.4% (173/198); KLD 0.0563 vs Q8_0"
+    },
+    "milestones": [
+      {"stage": "Initial 4-bit OBLITERATUS (llama.cpp baseline, 1.2 GiB cache)", "cold_tool_s": 49.1, "prefill_15k_s": 32.6, "decode_tps": 28.1, "quality": "38/40"},
+      {"stage": "PolyStrata BasinKV + embedded MTP + Q8_0 PLE (qwen4-09)", "cold_tool_s": 14.8, "prefill_15k_s": 8.37, "decode_tps": 83.3, "quality": "38/40 (18/20 HE)"},
+      {"stage": "Custom Q4-HQ OBLITERATUS + PolyStrata (qwen4-10, 85.9% MTP)", "cold_tool_s": 14.8, "prefill_15k_s": 9.58, "decode_tps": 71.4, "quality": "38/40 (19/20 HE)"}
+    ]
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B",
+    "params_total_b": 35,
+    "params_active_b": 3,
+    "ngram_embedding_b": 20.5,
+    "layers": 40,
+    "layout": "10 x (3 Gated DeltaNet + 1 QSA sparse attention), all 40 layers MoE",
+    "experts": 256,
+    "experts_active": "8 routed + 1 shared",
+    "expert_ffn": 512,
+    "hidden": 2048,
+    "sparse_attention_budget_tokens": 2048,
+    "context_native": 1048576,
+    "source": "huggingface.co/Qwen/Qwen4-35B-A3B"
+  },
+  "speed_history": [
+    {"step": "Stock llama.cpp, IQ4_XS, CPU experts", "ctx": 8192, "kv": "q8_0", "tps": 27, "edit": null, "source": "archive"},
+    {"step": "GPU MoE expert cache", "ctx": 8192, "kv": "q8_0", "tps": 51, "edit": null, "source": "archive"},
+    {"step": "4-bit OBLITERATUS (llama.cpp baseline)", "ctx": 262144, "kv": "q4_0", "tps": 28.1, "edit": null, "source": "LOG.md"},
+    {"step": "PolyStrata BasinKV + embedded MTP (qwen4-09)", "ctx": 266240, "kv": "wht_int4", "tps": 83.3, "edit": null, "source": "STATE.md"}
+  ],
+  "step_anatomy_ms": {
+    "_source": "Hardware byte-floor reference (RTX 3070 448 GB/s VRAM + 24 GB/s PCIe + 51 GB/s DDR4)",
+    "parts": [
+      {"part": "Dense matmuls (1.78 GB VRAM)", "today": 6.3, "floor": 3.98, "lever": "Per-shape Q6_K/Q8_0 kernels, slim lm_head"},
+      {"part": "Expert misses (PCIe 24 GB/s)", "today": 5.0, "floor": 1.86, "lever": "Pre-copy overlap, dedupe per-token reads, CPU-assisted misses (51 GB/s DDR4)"},
+      {"part": "Small ops + quantize + launches", "today": 5.1, "floor": 0.50, "lever": "GDN/conv/shexp CUDA fusions"},
+      {"part": "Draft + host sync between steps", "today": 3.7, "floor": 1.23, "lever": "Recalibrated DFlash2 + embedded MTP"},
+      {"part": "Expert hits in VRAM", "today": 3.0, "floor": 1.59, "lever": "Wider loads, larger VRAM cache"}
+    ]
+  },
+  "limits": [
+    {"what": "PolyStrata qwen4-09 4-bit + MTP (measured)", "tps": 83.3, "kind": "measured", "note": "266K BasinKV slot, 3.59 s cold load, 8.37 s 15K prefill"},
+    {"what": "+ Recalibrated DFlash2 (Q4_0) on PolyStrata", "tps": 200, "kind": "engineering", "note": "Lossless speculative decode target"},
+    {"what": "Serial byte roofline (4-token verify)", "tps": 393, "kind": "roofline", "note": "448 GB/s VRAM + 24 GB/s PCIe"},
+    {"what": "Hidden misses + 8-wide draft roofline", "tps": 610, "kind": "roofline", "note": "Overlap PCIe + CPU DDR4 misses + draft trees"}
+  ],
+  "quant_reference": {
+    "_source": "Unsloth Qwen4 GGUF benchmarks (11 eval sets; BF16 full model = 95.3%)",
+    "rows": [
+      {"quant": "BF16 (full unquantized)", "bpw": 16.0, "size_gb": 70.0, "kld": 0.0, "top1": 100.0, "acc": 95.3, "expert_mib": 6.40, "roof_tps": 48},
+      {"quant": "Q8_0 (local truth)", "bpw": 8.5, "size_gb": 38.2, "kld": 0.001, "top1": 99.5, "acc": 95.3, "expert_mib": 3.40, "roof_tps": 90},
+      {"quant": "UD-Q4_K_XL", "bpw": 4.9, "size_gb": 22.0, "kld": 0.0375, "top1": 93.2, "acc": 95.0, "expert_mib": 2.00, "roof_tps": 145},
+      {"quant": "UD-IQ3_XXS", "bpw": 3.2, "size_gb": 14.5, "kld": 0.076, "top1": 90.0, "acc": 94.8, "expert_mib": 1.32, "roof_tps": 197},
+      {"quant": "UD-Q2_K_XL", "bpw": 3.0, "size_gb": 13.6, "kld": 0.093, "top1": 89.0, "acc": 94.8, "expert_mib": 1.23, "roof_tps": 220},
+      {"quant": "UD-IQ2_M", "bpw": 2.8, "size_gb": 12.6, "kld": 0.108, "top1": 88.0, "acc": 94.3, "expert_mib": 1.15, "roof_tps": 240},
+      {"quant": "UD-IQ2_S", "bpw": 2.6, "size_gb": 11.7, "kld": 0.131, "top1": 86.8, "acc": 94.7, "expert_mib": 1.06, "roof_tps": 269},
+      {"quant": "UD-IQ2_XS", "bpw": 2.4, "size_gb": 10.8, "kld": 0.162, "top1": 85.4, "acc": 93.8, "expert_mib": 0.95, "roof_tps": 310},
+      {"quant": "UD-IQ2_XXS", "bpw": 2.2, "size_gb": 9.8, "kld": 0.194, "top1": 84.0, "acc": 93.6, "expert_mib": 0.87, "roof_tps": 346},
+      {"quant": "UD-IQ1_M", "bpw": 2.0, "size_gb": 9.0, "kld": 0.246, "top1": 82.0, "acc": 93.4, "expert_mib": 0.79, "roof_tps": 387}
+    ]
+  },
+  "published_scores": {
+    "_source": "Qwen4-35B-A3B model card (full model, max effort)",
+    "rows": [
+      {"bench": "DeepSWE v1.1", "score": 61.8, "tasks": 113},
+      {"bench": "Terminal-Bench 4.1", "score": 21.2, "tasks": 66},
+      {"bench": "APEX-Agents v1.1", "score": 59.0, "tasks": 240},
+      {"bench": "AA-Briefcase v1.1 (Elo)", "score": 1486, "tasks": 91},
+      {"bench": "AutomationBench-AA", "score": 57.9, "tasks": 657},
+      {"bench": "HealthBench Pro", "score": 47.4, "tasks": 525},
+      {"bench": "GPQA Diamond", "score": 86.9, "tasks": 198}
+    ]
+  }
+}

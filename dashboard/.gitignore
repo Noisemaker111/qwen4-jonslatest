@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.alchemy/
+.wrangler/
+.vite/
+.verify/
+src/routeTree.gen.ts
+*.tsbuildinfo
+.ingest-token

@@ -1,0 +1,28 @@
+{
+  "name": "NVIDIA A100 40 GB SXM4 (Colab, Linux)",
+  "datasheet": {
+    "gpu": "NVIDIA A100-SXM4-40GB (GA100, 108 SMs, sm_80)",
+    "vram_gib": 40,
+    "vram_usable_gib": 39.0,
+    "vram_bw_gbs": 1555,
+    "pcie": "4.0 x16",
+    "pcie_gbs": 31.5,
+    "fp32_tflops": 19.5,
+    "dp4a_tops": 78.0,
+    "int8_mma_tops": 624,
+    "fp16_mma_tflops": 312,
+    "cpu": "Colab host Xeon",
+    "ram_bw_gbs": 80.0,
+    "cpu_threads": 12,
+    "disk_gbs": 1.0,
+    "sources": [
+      "NVIDIA A100 datasheet (40GB: 1,555 GB/s; 19.5 FP32; 624 INT8; 312 FP16 dense)"
+    ],
+    "launch_host_us": 3.0,
+    "sync_roundtrip_us": 10.0,
+    "graph_replay_host_us": 3.0,
+    "graph_node_dev_us": 0.6,
+    "copy_issue_us": 3.0,
+    "small_h2d_sync_us": 15.0
+  }
+}

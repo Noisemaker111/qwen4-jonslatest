@@ -1,0 +1,1174 @@
+# Speculative Decoding
+
+llama.cpp supports speculative decoding, a technique that can significantly accelerate token generation by predicting multiple tokens ahead of the main model.
+
+[Speculative decoding](https://en.wikipedia.org/wiki/Transformer_(deep_learning)#Speculative_decoding) leverages the fact that computing n tokens in a batch (as in prompt processing) is more efficient than computing n sequentially (as in response generation). By generating draft tokens quickly and then verifying them with the target model in a single batch, this approach can achieve substantial speedups when the draft predictions are frequently correct.
+
+## Implementations
+
+The `llama-server` application supports several implementations of speculative decoding. An implementation with draft model can be mixed with an implementation without draft model.
+
+### Draft Model (`draft`)
+
+A much smaller model (called the _draft model_) generates drafts.
+A draft model is the most used approach in speculative decoding.
+
+### EAGLE-3 (`draft-eagle3`)
+
+EAGLE-3 uses a small draft model that reads the target model's hidden states to predict the next tokens, so it
+reaches higher acceptance than a standalone draft model of the same size. The draft is a one-layer transformer
+trained for a specific target model; it shares the target model's tokenizer and, optionally, uses a reduced draft
+vocabulary with its own `lm_head`, which is mapped back using a `d2t` table.
+
+Convert the EAGLE-3 checkpoint with `--target-model-dir` so it inherits the target's tokenizer and the layer
+indices to read. Both the SpecForge `LlamaForCausalLMEagle3` and the vLLM/AngelSlim `Eagle3LlamaForCausalLM`
+checkpoint formats are supported (for example [`AngelSlim/Qwen3-4B_eagle3`](https://huggingface.co/AngelSlim/Qwen3-4B_eagle3)
+for `Qwen/Qwen3-4B`):
+
+```bash
+python convert_hf_to_gguf.py AngelSlim/Qwen3-4B_eagle3 \
+    --target-model-dir Qwen/Qwen3-4B --outtype bf16 --outfile Qwen3-4B-eagle3.gguf
+
+llama-server -m Qwen3-4B.gguf -md Qwen3-4B-eagle3.gguf --spec-type draft-eagle3
+```
+
+Supported EAGLE-3 draft models include:
+
+- [yuhuili/EAGLE3-LLaMA3.1-Instruct-8B](https://huggingface.co/yuhuili/EAGLE3-LLaMA3.1-Instruct-8B)
+- [yuhuili/EAGLE3-LLaMA3.3-Instruct-70B](https://huggingface.co/yuhuili/EAGLE3-LLaMA3.3-Instruct-70B)
+- [RedHatAI/gemma-4-31B-it-speculator.eagle3](https://huggingface.co/RedHatAI/gemma-4-31B-it-speculator.eagle3)
+- [RedHatAI/gemma-4-26B-A4B-it-speculator.eagle3](https://huggingface.co/RedHatAI/gemma-4-26B-A4B-it-speculator.eagle3)
+- [Tengyunw/qwen3_8b_eagle3](https://huggingface.co/Tengyunw/qwen3_8b_eagle3)
+- [Tengyunw/qwen3_30b_moe_eagle3](https://huggingface.co/Tengyunw/qwen3_30b_moe_eagle3)
+- [AngelSlim/Qwen3-1.7B_eagle3](https://huggingface.co/AngelSlim/Qwen3-1.7B_eagle3)
+- [AngelSlim/Qwen3-4B_eagle3](https://huggingface.co/AngelSlim/Qwen3-4B_eagle3)
+- [AngelSlim/Qwen3-8B_eagle3](https://huggingface.co/AngelSlim/Qwen3-8B_eagle3)
+- [AngelSlim/Qwen3-14B_eagle3](https://huggingface.co/AngelSlim/Qwen3-14B_eagle3)
+- [AngelSlim/Qwen3-32B_eagle3](https://huggingface.co/AngelSlim/Qwen3-32B_eagle3)
+- [AngelSlim/Qwen3-a3B_eagle3](https://huggingface.co/AngelSlim/Qwen3-a3B_eagle3)
+- [RedHatAI/gpt-oss-20b-speculator.eagle3](https://huggingface.co/RedHatAI/gpt-oss-20b-speculator.eagle3)
+- [lmsys/EAGLE3-gpt-oss-120b-bf16](https://huggingface.co/lmsys/EAGLE3-gpt-oss-120b-bf16)
+- [nvidia/gpt-oss-120b-Eagle3-long-context](https://huggingface.co/nvidia/gpt-oss-120b-Eagle3-long-context)
+
+For the full and up-to-date list of supported models, see #18039.
+
+### DFlash (`draft-dflash`)
+
+DFlash produces an entire block of draft tokens in a single forward pass (block diffusion) and
+injects the target model's hidden states into the draft model's attention, instead of drafting one
+token at a time. This keeps the draft model small while making drafting GPU-friendly. Unlike EAGLE-3
+(a single-layer autoregressive draft), the DFlash draft uses several transformer layers but emits a
+whole block per draft step.
+
+The draft is a small block-diffusion model trained for a specific target (for example
+`z-lab/Qwen3-4B-DFlash` for `Qwen/Qwen3-4B`). Convert it with `--target-model-dir` so it inherits the
+target's tokenizer and token embeddings:
+
+```bash
+python convert_hf_to_gguf.py z-lab/Qwen3-4B-DFlash \
+    --target-model-dir Qwen/Qwen3-4B --outtype bf16 --outfile Qwen3-4B-DFlash.gguf
+
+llama-server -m Qwen3-4B.gguf -md Qwen3-4B-DFlash.gguf \
+    --spec-type draft-dflash --spec-draft-n-max 15 -fa on --jinja
+```
+
+`--spec-draft-n-max` is clamped to the draft model's trained block size.
+
+DFlash2, DSpark and LiliCorr drafts are DFlash backbones with a head on the block, and the head is read from the draft model.
+`draft-dflash` runs each of them with the driver of its head.
+The other spec types must match the head of the draft model: `draft-dspark` needs the Markov head, `draft-dflash2` the candidate selector and `draft-lilicorr` the candidate scorer. On a mismatch, speculative decoding is not initialized.
+Without `--spec-type`, the type is detected from the draft model.
+
+See:
+
+- #22105
+
+### DFlash2 (`draft-dflash2`)
+
+[DFlash2](https://inco.ai/blog/dflash2/) adds a local convolution to the DFlash layers and a _candidate selector_ on the block.
+
+DFlash2 drafts convert like DFlash drafts, with `--target-model-dir`:
+
+```bash
+python convert_hf_to_gguf.py <dflash2-draft-dir> \
+    --target-model-dir <target-model-dir> --outtype bf16 --outfile DFlash2.gguf
+
+llama-server -m target.gguf -md DFlash2.gguf \
+    --spec-type draft-dflash2 --spec-draft-n-max 7 -fa on --jinja
+```
+
+`--spec-draft-p-min P` truncates the draft at the first step whose selector probability falls below `P`.
+
+With `--spec-draft-sampling probabilistic`, the draft samples the path at the request's temperature
+and the target verifies it by rejection sampling.
+
+See:
+
+- #27816, #30663
+
+### DSpark (`draft-dspark`)
+
+[DSpark](https://arxiv.org/pdf/2607.05147) extends DFlash with a semi-autoregressive _Markov head_: the draft still emits a whole
+block per forward pass, but each block position's logits are biased by a low-rank term keyed on
+the previous token, chained in-graph across the block. This keeps drafting at one decode per
+block while recovering some of the left-to-right signal that pure block diffusion loses.
+
+The draft is a small DeepSpec checkpoint trained for a specific target (for example
+[`deepseek-ai/dspark_qwen3_4b_block7`](https://huggingface.co/deepseek-ai/dspark_qwen3_4b_block7)
+for `Qwen/Qwen3-4B`). Convert it with `--target-model-dir` so it inherits the target's tokenizer
+and token embeddings:
+
+```bash
+python convert_hf_to_gguf.py deepseek-ai/dspark_qwen3_4b_block7 \
+    --target-model-dir Qwen/Qwen3-4B --outtype bf16 --outfile Qwen3-4B-DSpark.gguf
+
+llama-server -m Qwen3-4B.gguf -md Qwen3-4B-DSpark.gguf \
+    --spec-type draft-dspark --spec-draft-n-max 7 -fa on --jinja
+```
+
+`--spec-draft-n-max` is clamped to the draft model's trained block size.
+
+`--spec-draft-p-min P` truncates each drafted block at the first position whose predicted
+acceptance (from the draft's confidence head) falls below `P` (default 0 = disabled).
+Values above 0 require a draft with a confidence head.
+
+Inkling 2 ships its DSpark drafter as `mtp.safetensors` in the model directory. Export it from a local
+checkpoint with `--dspark`; the converter also reads the target's lm head and embedding norm from there:
+
+```bash
+python convert_hf_to_gguf.py /path/to/Inkling-2-Mini --dspark --outtype bf16 --outfile Inkling-2-Mini-DSpark.gguf
+
+llama-server -m Inkling-2-Mini.gguf -md Inkling-2-Mini-DSpark.gguf \
+    --spec-type draft-dspark --spec-draft-n-max 3 -fa on --jinja
+```
+
+The Inkling 2 drafter supports `--spec-draft-sampling probabilistic`:
+at a positive request temperature, each drawn token conditions the next one, and the target verifies the draft by
+rejection sampling.
+
+Currently only drafts with a Qwen3 backbone are supported; support for other backbones
+(e.g. Gemma4) is planned.
+
+DSpark drafts exported in the [speculators](https://github.com/vllm-project/speculators) format
+(for example [`RedHatAI/gemma-4-31B-it-speculator.dspark`](https://huggingface.co/RedHatAI/gemma-4-31B-it-speculator.dspark))
+convert the same way.
+
+See:
+
+- #25173
+
+### LiliCorr (`draft-lilicorr`)
+
+[LiliCorr](https://arxiv.org/pdf/2608.20530) puts a _candidate scorer_ on the DFlash block: a small transformer over the top-k candidates
+of each block position, conditioned on the target's hidden state at the last position, scores the paths through the block like the DFlash2 selector.
+
+LiliCorr drafts (`LiLiCorrDraftModel`) convert with `--target-model-dir`:
+
+```bash
+python convert_hf_to_gguf.py <lilicorr-draft-dir> \
+    --target-model-dir <target-model-dir> --outtype bf16 --outfile LiliCorr.gguf
+
+llama-server -m target.gguf -md LiliCorr.gguf --spec-type draft-lilicorr -fa on --jinja
+```
+
+`--spec-draft-p-min P` truncates the draft at the first step whose scorer probability falls below `P`.
+
+See:
+
+- #30506
+
+### n-gram Cache (`ngram-cache`)
+
+An n-gram is a sequence of n tokens. The n-gram cache implementation maintains statistics about short n-gram sequences.
+A draft is computed using probabilities derived from these statistics. External statistics can also be loaded from files for improved accuracy.
+
+See:
+
+- #5479, #6828, #6848
+
+### n-gram Map (`ngram-simple`, `ngram-map-*`)
+
+These implementations search the token history for patterns and use matching sequences as draft candidates.
+They require no additional model but rely on patterns that have already appeared in the generated text.
+An example to use this approach can be the rewriting of source code by a LLM.
+
+#### n-gram Map (`ngram-simple`)
+
+This implementation looks for the last n-gram in history that matches the current n-gram and creates a draft using the m tokens following the matched n-gram. It is the simplest self-speculative approach with minimal overhead.
+
+```
+llama-server [...] --spec-type ngram-simple --spec-draft-n-max 64
+```
+
+#### n-gram Map Key (`ngram-map-k`)
+
+This implementation looks for the current n-gram of size n (called the _key_) in the token history. If the key n-gram is followed by the same m tokens (called the _mgram_) multiple times, it creates a draft using these m tokens. This approach requires a minimum number of occurrences (argument `--spec-ngram-map-k-min-hits`, default is 1) before generating drafts.
+
+The number of accepted tokens is stored for each used n-gram.
+
+**Example:**
+```
+llama-server [...] --spec-type ngram-map-k --spec-draft-n-max 64
+```
+
+#### n-gram Map Key-4-Values (`ngram-map-k4v`)
+
+This experimental implementation looks for the current n-gram of size n (called the _key_) in the token history. For each key, up to four _values_ (n-grams of size m, called _mgrams_) are tracked. An internal statistic counts the occurrences of each mgram after the key n-gram. If one mgram is significantly more frequent than the others, it is used as the draft.
+
+The number of accepted tokens is stored for each used n-gram.
+
+**Example:** Server options to be used if there are a lot of longer repetitions.
+```
+llama-server [...] --spec-type ngram-map-k4v --spec-ngram-map-k4v-size-n 8 --spec-ngram-map-k4v-size-m 8 --spec-ngram-map-k4v-min-hits 2 --spec-draft-n-max 64
+```
+
+### n-gram Mod (`ngram-mod`)
+
+Add basic ngram hasher for speculative decoding:
+
+- For each ngram, compute a hash using LCG
+- For each computed hash, store the next token
+- During speculation, iteratively compute the rolling hash of the last n tokens and pick the next token from the storage
+
+Some characteristics:
+
+- Lightweight (~16 MB)
+- Constant memory and complexity
+- Can generate variable draft lengths (i.e. m is not fixed)
+
+Currently, a single hash pool is shared across all server slots, so different requests can benefit from each other.
+
+**Sample usage:**
+
+```
+# notes:
+# - small `n` are not recommended
+# - MoEs require long drafts
+# - dense models: can reduce `--spec-ngram-mod-n-min` and `--spec-ngram-mod-n-max`
+
+llama-server ... --spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64
+```
+
+Applications:
+
+- Iterating over a block of text/code (e.g. in [llama.vim](https://github.com/ggml-org/llama.vim))
+- Reasoning models (when they have to repeat their thinking in the final answer)
+- Summarization
+
+Example Video:
+
+- See #19164
+
+### Differences between ngram-simple, ngram-map and ngram-mod
+
+- ngram-simple looks for a previous matching n-gram and inserts the following m-gram.
+- ngram-map-k looks for a previous matching n-gram and inserts the following m-gram but uses an internal hash-map of n-grams in the current context window.
+- ngram-mod uses a hash pool which is shared across all server slots. The hash pool is a map from n-gram hash to the next token (not the next m-gram as in ngram-map).
+
+## Command-Line Options
+
+If a draft model is combined with a draftless decoding the draftless decoding has higher precedence.
+
+### Backend Sampling
+
+Use `--backend-sampling` to run supported target-model samplers on the model backend. Draft-model sampling uses the backend by default and can be controlled with `--spec-draft-backend-sampling` and `--no-spec-draft-backend-sampling`.
+
+Unsupported samplers and device layouts fall back to CPU sampling. Tensor split mode does not support backend sampling. A fixed seed produces repeatable random draws, but stochastic CPU and backend sampling can still select different tokens because floating-point operations can differ between implementations and devices. Use greedy sampling when exact output matching is required.
+
+### Synthetic Acceptance
+
+`llama-server` and `llama-cli` can replace normal speculative verification with synthetic decisions for benchmarking. The generated output is not valid model output because accepted draft tokens do not have to match the target model.
+
+Use exactly one of these options:
+
+- `--spec-synth-rates P0,P1,...` sets unconditional per-position acceptance probabilities. Entry `i` is the probability that the first `i+1` draft tokens are all accepted. The number of entries must match the effective maximum draft length. Values must be finite, within `[0, 1]`, and monotonically non-increasing.
+- `--spec-synth-len L` sets the target mean acceptance length, including the target token. For `K` maximum draft tokens, `L` must be within `[1, K+1]`. The server finds a constant conditional probability `p` such that `p + p^2 + ... + p^K = L - 1`, then uses unconditional rates `[p, p^2, ..., p^K]`.
+
+### General Speculative Parameters
+
+```
+--spec-type [none|draft-simple|draft-eagle3|draft-dflash|draft-dflash2|draft-dspark|draft-lilicorr|draft-mtp|ngram-cache|ngram-simple|ngram-map-k|ngram-map-k4v|ngram-mod]
+                                        comma-separated list of types of speculative decoding to use
+                                        (default: none)
+                                        (env: LLAMA_ARG_SPEC_TYPE)
+--spec-default                          use default speculative decoding config
+                                        (enables ngram-mod)
+```
+
+### Draft Model Parameters
+
+```
+--spec-draft-model, -md, --model-draft  FNAME
+                                        draft model for speculative decoding (default: unused)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_MODEL)
+--spec-draft-hf, -hfd, -hfrd, --hf-repo-draft  <user>/<model>[:quant]
+                                        HuggingFace repository for the draft model
+                                        (env: LLAMA_ARG_SPEC_DRAFT_HF_REPO)
+--spec-draft-n-max                      N
+                                        number of tokens to draft for speculative decoding (default: 3)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_N_MAX)
+--spec-draft-n-min                      N
+                                        minimum number of draft tokens to use for speculative decoding (default: 0)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_N_MIN)
+--spec-draft-n-ubatch                   N
+                                        physical maximum batch size of the draft context, use a smaller value to spare VRAM (default: 0 - same as --n-ubatch)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_N_UBATCH)
+--spec-draft-p-split, --draft-p-split   P
+                                        speculative decoding split probability (default: 0.10)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_P_SPLIT)
+--spec-draft-p-min, --draft-p-min       P
+                                        minimum speculative decoding probability (greedy) (default: 0.00)
+                                        (env: LLAMA_ARG_SPEC_DRAFT_P_MIN)
+--spec-draft-ngl, -ngld, --gpu-layers-draft, --n-gpu-layers-draft  N
+                                        max. number of draft model layers to store in VRAM, either an exact number, 'auto', or 'all' (default: auto)
+                                        
+
+#include "llama-arch.h"
+
+#include "llama-ext.h"
+#include "llama-impl.h"
+
+#include <map>
+#include <vector>
+
+static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
+    { LLM_ARCH_CLIP,             "clip"             }, // dummy, only used by llama-quantize
+    { LLM_ARCH_LLAMA,            "llama"            },
+    { LLM_ARCH_LLAMA4,           "llama4"           },
+    { LLM_ARCH_DECI,             "deci"             },
+    { LLM_ARCH_FALCON,           "falcon"           },
+    { LLM_ARCH_GROK,             "grok"             },
+    { LLM_ARCH_GPT2,             "gpt2"             },
+    { LLM_ARCH_GPTJ,             "gptj"             },
+    { LLM_ARCH_GPTNEOX,          "gptneox"          },
+    { LLM_ARCH_MPT,              "mpt"              },
+    { LLM_ARCH_BAICHUAN,         "baichuan"         },
+    { LLM_ARCH_STARCODER,        "starcoder"        },
+    { LLM_ARCH_REFACT,           "refact"           },
+    { LLM_ARCH_BERT,             "bert"             },
+    { LLM_ARCH_MODERN_BERT,      "modern-bert"      },
+    { LLM_ARCH_NOMIC_BERT,       "nomic-bert"       },
+    { LLM_ARCH_NOMIC_BERT_MOE,   "nomic-bert-moe"   },
+    { LLM_ARCH_NEO_BERT,         "neo-bert"         },
+    { LLM_ARCH_JINA_BERT_V2,     "jina-bert-v2"     },
+    { LLM_ARCH_JINA_BERT_V3,     "jina-bert-v3"     },
+    { LLM_ARCH_EUROBERT,         "eurobert"         },
+    { LLM_ARCH_BLOOM,            "bloom"            },
+    { LLM_ARCH_STABLELM,         "stablelm"         },
+    { LLM_ARCH_QWEN,             "qwen"             },
+    { LLM_ARCH_QWEN2,            "qwen2"            },
+    { LLM_ARCH_QWEN2MOE,         "qwen2moe"         },
+    { LLM_ARCH_QWEN2VL,          "qwen2vl"          },
+    { LLM_ARCH_SENSENOVA_U1,     "sensenova_u1"     },
+    { LLM_ARCH_QWEN3,            "qwen3"            },
+    { LLM_ARCH_FLINT,            "flint"            },
+    { LLM_ARCH_QWEN3MOE,         "qwen3moe"         },
+    { LLM_ARCH_CLOVER_MOE,       "clover_moe"       },
+    { LLM_ARCH_QWEN3NEXT,        "qwen3next"        },
+    { LLM_ARCH_QWEN3VL,          "qwen3vl"          },
+    { LLM_ARCH_QWEN3VLMOE,       "qwen3vlmoe"       },
+    { LLM_ARCH_QWEN35,           "qwen35"           },
+    { LLM_ARCH_QWEN35MOE,        "qwen35moe"        },
+    { LLM_ARCH_CLEF,             "clef"             },
+    { LLM_ARCH_CLEF_OMNI,        "clef-omni"        },
+    { LLM_ARCH_VLLM_DECISION2,   "vllm-decision2"   },
+    { LLM_ARCH_QWEN4EXP,         "qwen4exp"         },
+    { LLM_ARCH_PHI2,             "phi2"             },
+    { LLM_ARCH_PHI3,             "phi3"             },
+    { LLM_ARCH_PHIMOE,           "phimoe"           },
+    { LLM_ARCH_PLAMO,            "plamo"            },
+    { LLM_ARCH_PLAMO2,           "plamo2"           },
+    { LLM_ARCH_PLAMO3,           "plamo3"           },
+    { LLM_ARCH_CODESHELL,        "codeshell"        },
+    { LLM_ARCH_ORION,            "orion"            },
+    { LLM_ARCH_INTERNLM2,        "internlm2"        },
+    { LLM_ARCH_MINICPM,          "minicpm"          },
+    { LLM_ARCH_MINICPM3,         "minicpm3"         },
+    { LLM_ARCH_GEMMA,            "gemma"            },
+    { LLM_ARCH_GEMMA2,           "gemma2"           },
+    { LLM_ARCH_GEMMA3,           "gemma3"           },
+    { LLM_ARCH_GEMMA3N,          "gemma3n"          },
+    { LLM_ARCH_GEMMA4,           "gemma4"           },
+    { LLM_ARCH_GEMMA4_ASSISTANT, "gemma4-assistant" },
+    { LLM_ARCH_GEMMA_EMBEDDING,  "gemma-embedding"  },
+    { LLM_ARCH_GEMMA_EMBEDDING2, "gemma-embedding2" },
+    { LLM_ARCH_STARCODER2,       "starcoder2"       },
+    { LLM_ARCH_MAMBA,            "mamba"            },
+    { LLM_ARCH_MAMBA2,           "mamba2"           },
+    { LLM_ARCH_MAPLE,            "maple"            },
+    { LLM_ARCH_JAMBA,            "jamba"            },
+    { LLM_ARCH_FALCON_H1,        "falcon-h1"        },
+    { LLM_ARCH_XVERSE,           "xverse"           },
+    { LLM_ARCH_COMMAND_R,        "command-r"        },
+    { LLM_ARCH_COHERE2,          "cohere2"          },
+    { LLM_ARCH_COHERE2MOE,       "cohere2moe"       },
+    { LLM_ARCH_DBRX,             "dbrx"             },
+    { LLM_ARCH_OLMO,             "olmo"             },
+    { LLM_ARCH_OLMO2,            "olmo2"            },
+    { LLM_ARCH_OLMOE,            "olmoe"            },
+    { LLM_ARCH_MUSE_GLIMMER,     "muse-glimmer"     },
+    { LLM_ARCH_MUSE_SPARK,       "muse-spark"       },
+    { LLM_ARCH_OPENELM,          "openelm"          },
+    { LLM_ARCH_ARCTIC,           "arctic"           },
+    { LLM_ARCH_DEEPSEEK,         "deepseek"         },
+    { LLM_ARCH_DEEPSEEK2,        "deepseek2"        },
+    { LLM_ARCH_DEEPSEEK2OCR,     "deepseek2-ocr"    },
+    { LLM_ARCH_DEEPSEEK32,       "deepseek32"       },
+    { LLM_ARCH_DEEPSEEK4,        "deepseek4"        },
+    { LLM_ARCH_DEEPSEEK41,       "deepseek41"       },
+    { LLM_ARCH_XING4_0,          "xing4_0"          },
+    { LLM_ARCH_CHATGLM,          "chatglm"          },
+    { LLM_ARCH_GLM4,             "glm4"             },
+    { LLM_ARCH_GLM4_MOE,         "glm4moe"          },
+    { LLM_ARCH_GLM_DSA,          "glm-dsa"          },
+    { LLM_ARCH_BITNET,           "bitnet"           },
+    { LLM_ARCH_T5,               "t5"               },
+    { LLM_ARCH_T5ENCODER,        "t5encoder"        },
+    { LLM_ARCH_JAIS,             "jais"             },
+    { LLM_ARCH_JAIS2,            "jais2"            },
+    { LLM_ARCH_NEMOTRON,         "nemotron"         },
+    { LLM_ARCH_NEMOTRON_H,       "nemotron_h"       },
+    { LLM_ARCH_NEMOTRON_H_MOE,   "nemotron_h_moe"   },
+    { LLM_ARCH_METIS16,          "metis16"          },
+    { LLM_ARCH_EXAONE,           "exaone"           },
+    { LLM_ARCH_EXAONE4,          "exaone4"          },
+    { LLM_ARCH_EXAONE_MOE,       "exaone-moe"       },
+    { LLM_ARCH_RWKV6,            "rwkv6"            },
+    { LLM_ARCH_RWKV6QWEN2,       "rwkv6qwen2"       },
+    { LLM_ARCH_RWKV7,            "rwkv7"            },
+    { LLM_ARCH_ARWKV7,           "arwkv7"           },
+    { LLM_ARCH_GRANITE,          "granite"          },
+    { LLM_ARCH_GRANITE_MOE,      "granitemoe"       },
+    { LLM_ARCH_GRANITE_HYBRID,   "granitehybrid"    },
+    { LLM_ARCH_GRANITE_SWITCH,   "graniteswitch"    },
+    { LLM_ARCH_GRANITE_SWA,      "granite_swa"      },
+    { LLM_ARCH_CHAMELEON,        "chameleon"        },
+    { LLM_ARCH_WAVTOKENIZER_DEC, "wavtokenizer-dec" },
+    { LLM_ARCH_PLM,              "plm"              },
+    { LLM_ARCH_BAILINGMOE,       "bailingmoe"       },
+    { LLM_ARCH_BAILINGMOE2,      "bailingmoe2"      },
+    { LLM_ARCH_BAILINGMOE3,      "bailingmoe3"      },
+    { LLM_ARCH_DOTS1,            "dots1"            },
+    { LLM_ARCH_DOTS3NOTE,        "dots3note"        },
+    { LLM_ARCH_ARCEE,            "arcee"            },
+    { LLM_ARCH_AFMOE,            "afmoe"            },
+    { LLM_ARCH_MINICPM5_MOE,     "minicpm5_moe"     },
+    { LLM_ARCH_LAGUNA,           "laguna"           },
+    { LLM_ARCH_ERNIE4_5,         "ernie4_5"         },
+    { LLM_ARCH_ERNIE4_5_MOE,     "ernie4_5-moe"     },
+    { LLM_ARCH_HUNYUAN_MOE,      "hunyuan-moe"      },
+    { LLM_ARCH_HUNYUAN_DENSE,    "hunyuan-dense"    },
+    { LLM_ARCH_HUNYUAN_VL,       "hunyuan_vl"       },
+    { LLM_ARCH_HY_V3,            "hy_v3"            },
+    { LLM_ARCH_HY_V4,            "hy_v4"            },
+    { LLM_ARCH_HY_V4_FLASH,      "hy_v4_flash"      },
+    { LLM_ARCH_SMOLLM3,          "smollm3"          },
+    { LLM_ARCH_OPENAI_MOE,       "gpt-oss"          },
+    { LLM_ARCH_LFM2,             "lfm2"             },
+    { LLM_ARCH_LFM2MOE,          "lfm2moe"          },
+    { LLM_ARCH_LFM3,             "lfm3"             },
+    { LLM_ARCH_ZAYA1,            "zaya1"            },
+    { LLM_ARCH_DREAM,            "dream"            },
+    { LLM_ARCH_SMALLTHINKER,     "smallthinker"     },
+    { LLM_ARCH_LLADA,            "llada"            },
+    { LLM_ARCH_LLADA_MOE,        "llada-moe"        },
+    { LLM_ARCH_SEED_OSS,         "seed_oss"         },
+    { LLM_ARCH_GROVEMOE,         "grovemoe"         },
+    { LLM_ARCH_APERTUS,          "apertus"          },
+    { LLM_ARCH_MINIMAX_01,       "minimax-01"       },
+    { LLM_ARCH_HRM_TEXT,         "hrm_text"         },
+    { LLM_ARCH_LIMITE,           "limite"           },
+    { LLM_ARCH_MINIMAX_M2,       "minimax-m2"       },
+    { LLM_ARCH_MINIMAX_M3,       "minimax-m3"       },
+    { LLM_ARCH_COGVLM,           "cogvlm"           },
+    { LLM_ARCH_RND1,             "rnd1"             },
+    { LLM_ARCH_PANGU_EMBED,      "pangu-embedded"   },
+    { LLM_ARCH_MISTRAL3,         "mistral3"         },
+    { LLM_ARCH_EAGLE3,           "eagle3"           },
+    { LLM_ARCH_DFLASH,           "dflash"           },
+    { LLM_ARCH_MISTRAL4,         "mistral4"         },
+    { LLM_ARCH_MISTRAL_LARGE4,   "mistral-large4"   },
+    { LLM_ARCH_PADDLEOCR,        "paddleocr"        },
+    { LLM_ARCH_MIMO2,            "mimo2"            },
+    { LLM_ARCH_STEP35,           "step35"           },
+    { LLM_ARCH_SPARK2_5,         "spark2_5"         },
+    { LLM_ARCH_LLAMA_EMBED,      "llama-embed"      },
+    { LLM_ARCH_MAINCODER,        "maincoder"        },
+    { LLM_ARCH_MAION_CODER,      "maion-coder"      },
+    { LLM_ARCH_KIMI_LINEAR,      "kimi-linear"      },
+    { LLM_ARCH_KIMI_K3,          "kimi-k3"          },
+    { LLM_ARCH_KIMI_K31,         "kimi-k31"         },
+    { LLM_ARCH_RAON1_MINI,       "raon1"            },
+    { LLM_ARCH_GLM5_NEXT,        "glm5-next"        },
+    { LLM_ARCH_TALKIE,           "talkie"           },
+    { LLM_ARCH_MELLUM,           "mellum"           },
+    { LLM_ARCH_NANBEIGE,         "nanbeige"         },
+    { LLM_ARCH_QWEN3TTS,         "qwen3tts"         },
+    { LLM_ARCH_POCKETTTS,        "pockettts"        },
+    { LLM_ARCH_MOSHI,            "moshi"            },
+    { LLM_ARCH_ZONOS3,           "zonos3"           },
+    { LLM_ARCH_KOKORO,           "kokoro"           },
+    { LLM_ARCH_TINY_VOCA,        "tiny-voca"        },
+    { LLM_ARCH_K2_HORIZON,       "k2-horizon"       },
+    { LLM_ARCH_BEAM,             "beam"             },
+    { LLM_ARCH_ERGO,             "ergo"             },
+    { LLM_ARCH_KOLIBRI1,         "kolibri1"         },
+    { LLM_ARCH_RICURSIVE,        "ricursive"        },
+    { LLM_ARCH_INKLING2,         "inkling2"         },
+    { LLM_ARCH_INKLING2_LOOP,    "inkling2_loop"    },
+    { LLM_ARCH_DOMYN_EDGE,       "domynedge"        },
+    { LLM_ARCH_UNKNOWN,          "(unknown)"        },
+};
+
+static const std::map<llm_kv, const char *> LLM_KV_NAMES = {
+    { LLM_KV_GENERAL_TYPE,                           "general.type"                          },
+    { LLM_KV_GENERAL_ARCHITECTURE,                   "general.architecture"                  },
+    { LLM_KV_GENERAL_QUANTIZATION_VERSION,           "general.quantization_version"          },
+    { LLM_KV_GENERAL_ALIGNMENT,                      "general.alignment"                     },
+    { LLM_KV_GENERAL_FILE_TYPE,                      "general.file_type"                     },
+    { LLM_KV_GENERAL_SAMPLING_SEQUENCE,              "general.sampling.sequence"             },
+    { LLM_KV_GENERAL_SAMPLING_TOP_K,                 "general.sampling.top_k"                },
+    { LLM_KV_GENERAL_SAMPLING_TOP_P,                 "general.sampling.top_p"                },
+    { LLM_KV_GENERAL_SAMPLING_MIN_P,                 "general.sampling.min_p"                },
+    { LLM_KV_GENERAL_SAMPLING_XTC_PROBABILITY,       "general.sampling.xtc_probability"      },
+    { LLM_KV_GENERAL_SAMPLING_XTC_THRESHOLD,         "general.sampling.xtc_threshold"        },
+    { LLM_KV_GENERAL_SAMPLING_TEMP,                  "general.sampling.temp"                 },
+    { LLM_KV_GENERAL_SAMPLING_PENALTY_LAST_N,        "general.sampling.penalty_last_n"       },
+    { LLM_KV_GENERAL_SAMPLING_PENALTY_REPEAT,        "general.sampling.penalty_repeat"       },
+    { LLM_KV_GENERAL_SAMPLING_MIROSTAT,              "general.sampling.mirostat"             },
+    { LLM_KV_GENERAL_SAMPLING_MIROSTAT_TAU,          "general.sampling.mirostat_tau"         },
+    { LLM_KV_GENERAL_SAMPLING_MIROSTAT_ETA,          "general.sampling.mirostat_eta"         },
+    { LLM_KV_GENERAL_NAME,                           "general.name"                          },
+    { LLM_KV_GENERAL_AUTHOR,                         "general.author"                        },
+    { LLM_KV_GENERAL_VERSION,                        "general.version"                       },
+    { LLM_KV_GENERAL_URL,                            "general.url"                           },
+    { LLM_KV_GENERAL_DESCRIPTION,                    "general.description"                   },
+    { LLM_KV_GENERAL_LICENSE,                        "general.license"                       },
+    { LLM_KV_GENERAL_SOURCE_URL,                     "general.source.url"                    },
+    { LLM_KV_GENERAL_SOURCE_HF_REPO,                 "general.source.huggingface.repository" },
+    { LLM_KV_GENERAL_TENSOR_EXTRA_NAME,              "general.tensor_extra.name"             },
+    { LLM_KV_GENERAL_TENSOR_EXTRA_PREC_A4,           "general.tensor_extra.prec_a4"          },
+
+    { LLM_KV_VOCAB_SIZE,                        "%s.vocab_size"                        },
+    { LLM_KV_VOCAB_SIZE_OUT,                    "%s.vocab_size_out"                    },
+    { LLM_KV_VOCAB_SIZE_UNPADDED,               "%s.vocab_size_unpadded"               },
+    { LLM_KV_CONTEXT_LENGTH,                    "%s.context_length"                    },
+    { LLM_KV_EMBEDDING_LENGTH,                  "%s.embedding_length"                  },
+    { LLM_KV_EMBEDDING_LENGTH_OUT,              "%s.embedding_length_out"              },
+    { LLM_KV_EMBEDDING_LENGTH_PER_LAYER,        "%s.embedding_length_per_layer_input"  },
+    { LLM_KV_FEATURES_LENGTH,                   "%s.features_length"                   },
+    { LLM_KV_BLOCK_COUNT,                       "%s.block_count"                       },
+    { LLM_KV_LEADING_DENSE_BLOCK_COUNT,         "%s.leading_dense_block_count"         },
+    { LLM_KV_ATTN_RES_BLOCK_SIZE,               "%s.attn_res.block_size"               },
+    { LLM_KV_ACTIVATION_SITU_BETA,              "%s.activation.situ_beta"              },
+    { LLM_KV_ACTIVATION_SITU_LINEAR_BETA,       "%s.activation.situ_linear_beta"       },
+    { LLM_KV_FEED_FORWARD_LENGTH,               "%s.feed_forward_length"               },
+    { LLM_KV_EXPERT_FEED_FORWARD_LENGTH,        "%s.expert_feed_forward_length"        },
+    { LLM_KV_EXPERT_SHARED_FEED_FORWARD_LENGTH, "%s.expert_shared_feed_forward_length" },
+    { LLM_KV_EXPERT_CHUNK_FEED_FORWARD_LENGTH,  "%s.expert_chunk_feed_forward_length"  },
+    { LLM_KV_SWIGLU_CLAMP_EXP,                  "%s.swiglu_clamp_exp"                  },
+    { LLM_KV_SWIGLU_CLAMP_SHEXP,                "%s.swiglu_clamp_shexp"                },
+    { LLM_KV_SWIGLU_CLAMP,                      "%s.swiglu_clamp"                      },
+    { LLM_KV_USE_PARALLEL_RESIDUAL,             "%s.use_parallel_residual"             },
+    { LLM_KV_TENSOR_DATA_LAYOUT,                "%s.tensor_data_layout"                },
+    { LLM_KV_EXPERT_COUNT,                      "%s.expert_count"                      },
+    { LLM_KV_EXPERT_USED_COUNT,                 "%s.expert_used_count"                 },
+    { LLM_KV_EXPERT_SHARED_COUNT,               "%s.expert_shared_count"               },
+    { LLM_KV_EXPERT_GROUP_COUNT,                "%s.expert_group_count"                },
+    { LLM_KV_EXPERT_GROUP_USED_COUNT,           "%s.expert_group_used_count"           },
+    { LLM_KV_EXPERT_WEIGHTS_SCALE,              "%s.expert_weights_scale"              },
+    { LLM_KV_EXPERT_WEIGHTS_NORM,               "%s.expert_weights_norm"               },
+    { LLM_KV_EXPERT_LATENT_LENGTH,              "%s.expert_latent_length"              },
+    { LLM_KV_EXPERT_GATING_FUNC,                "%s.expert_gating_func"                },
+    { LLM_KV_EXPERT_GROUP_SCALE,                "%s.expert_group_scale"                },
+    { LLM_KV_EXPERTS_PER_GROUP,                 "%s.experts_per_group"                 },
+    { LLM_KV_MOE_EVERY_N_LAYERS,                "%s.moe_every_n_layers"                },
+    { LLM_KV_MOE_LATENT_SIZE,                   "%s.moe_latent_size"                   },
+    { LLM_KV_POST_NORM_EPS,                     "%s.post_norm_epsilon"                 },
+    { LLM_KV_NEXTN_PREDICT_LAYERS,              "%s.nextn_predict_layers"              },
+    { LLM_KV_NUM_DEEPSTACK_LAYERS,              "%s.n_deepstack_layers"                },
+    { LLM_KV_DEEPSTACK_MAPPING,                 "%s.deepstack_mapping"                 },
+    { LLM_KV_HIDDEN_ACT,                        "%s.hidden_activation"                 },
+    { LLM_KV_POOLING_TYPE,                      "%s.pooling_type"                      },
+    { LLM_KV_LOGIT_SCALE,                       "%s.logit_scale"                       },
+    { LLM_KV_DECODER_START_TOKEN_ID,            "%s.decoder_start_token_id"            },
+    { LLM_KV_DECODER_BLOCK_COUNT
+
+"""
+Coordinate-descent tuner for single-stream decode speed. Each setting is a slot; every pass tries
+each alternative for each slot against the current best (2 runs each), keeps a change only if it is
+>2% faster, and stops when a whole pass changes nothing. Slots that change the model's math
+(quant, top-k, speculation) must also match the best config's HumanEval+GSM8K score.
+State survives restarts in ./bench/autotune_state.json; model folders that appear mid-run join the next pass.
+"""
+import glob
+import json
+import os
+import sys
+
+sys.path.insert(0, "./bench")
+from run_all import run_one  # noqa: E402
+
+STATE = "./bench/autotune_state.json"
+N_EVAL = 20
+VRAM_LIMIT_MIB = 7700
+MIN_GAIN = 1.02
+DFLASH2 = "./models/dflash2/Qwen4-35B-A3B-DFlash2-BF16.gguf"
+
+
+def model_options():
+    found = {}
+    for path in sorted(glob.glob("./models/qwen4-*/**/*-00001-of-00002.gguf", recursive=True)):
+        found[path.split("Qwen4-35B-A3B-")[-1].split("-00001")[0]] = path.replace("\\", "/")
+    return found
+
+
+SLOTS = {
+    "cache": ("speed", {f"c{m}": ["--moe-cache-mib", str(m)] for m in (0, 2000, 2400, 3000, 3400, 3800, 4200, 4800)}),
+    "threads": ("speed", {f"t{t}": ["-t", str(t)] for t in (6, 8, 10, 11, 12, 16, 24)}),
+    "poll": ("speed", {f"poll{p}": ["--poll", str(p)] for p in (0, 50, 100)}),
+    "prio": ("speed", {"prio0": [], "prio2": ["--prio", "2"]}),
+    "cpu_share": ("speed", {"share0": [], "share10": ["--moe-cache-cpu-share", "0.1"], "share25": ["--moe-cache-cpu-share", "0.25"]}),
+    "kv": ("quality", {k: ["-ctk", k, "-ctv", k] for k in ("q8_0", "f16", "q4_0")}),
+    "load": ("speed", {m: ["--load-mode", m] for m in ("none", "mmap", "mlock")}),
+    "ubatch": ("speed", {f"ub{u}": ["-ub", str(u)] for u in (256, 512, 1024)}),
+    "spec": ("quality", {
+        "nospec": [],
+        "mtp1_p90": ["--spec-type", "draft-mtp", "--spec-draft-n-max", "1", "--spec-draft-p-min", "0.9"],
+        "mtp2_p90": ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "--spec-draft-p-min", "0.9"],
+        "mtp2": ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"],
+        "mtp3": ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"],
+        "dflash2_n7": ["-md", DFLASH2, "--spec-type", "draft-dflash2", "--spec-draft-n-max", "7"],
+        "dflash2_n4": ["-md", DFLASH2, "--spec-type", "draft-dflash2", "--spec-draft-n-max", "4"],
+    }),
+    "topk": ("quality", {f"k{k}": ([] if k == 8 else ["--override-kv", f"qwen4exp.expert_used_count=int:{k}"]) for k in (8, 7, 6)}),
+}
+
+START = {"cache": "c2400", "threads": "t12", "poll": "poll50", "prio": "prio0", "cpu_share": "share0",
+         "kv": "q8_0", "load": "none", "ubatch": "ub512", "spec": "nospec", "topk": "k8", "model": "UD-IQ4_XS"}
+
+
+def build(cfg, models):
+    extra = ["-ngl", "99", "-cmoe", "-fa", "on"]
+    for slot, (_, opts) in SLOTS.items():
+        extra += opts[cfg[slot]]
+    return models[cfg["model"]], extra
+
+
+def key(cfg):
+    return ",".join(f"{k}={cfg[k]}" for k in sorted(cfg))
+
+
+def load_state():
+    if os.path.exists(STATE):
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    return {"best": START, "best_tps": None, "best_eval": None, "tried": {}, "history": []}
+
+
+def save(state):
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+
+
+def measure(state, cfg, models, with_eval):
+    k = key(cfg)
+    prev = state["tried"].get(k)
+    if prev and (not with_eval or prev.get("eval") is not None):
+        return prev
+    model, extra = build(cfg, models)
+    tag = k.replace(",", "_").replace("=", "-")[:120]
+    runs = []
+    for rep in (1, 2):
+        rec = run_one_model(f"at_{len(state['tried'])}_r{rep}", model, extra, do_eval=with_eval and rep == 1)
+        if rec is None:
+            break
+        runs.append(rec)
+    if len(runs) < 2:
+        out = {"tps": 0.0, "failed": True, "eval": None, "tag": tag}
+    else:
+        tps = round(sum(r["micro_decode_tps"] for r in runs) / 2, 2)
+        vram = max(r["vram_used_mib"] for r in runs)
+        ev = runs[0].get("eval")
+        out = {"tps": tps if vram <= VRAM_LIMIT_MIB else 0.0, "raw_tps": tps, "vram": vram,
+               "prefill": round(sum(r["micro_prefill_tps"] for r in runs) / 2, 1),
+               "eval": None if ev is None else ev["humaneval_pass"] + ev["gsm8k_pass"], "tag": tag}
+    state["tried"][k] = out
+    save(state)
+    print(f"--- {k}: {out}", flush=True)
+    return out
+
+
+def run_one_model(label, model, extra, do_eval):
+    import run_all
+    run_all.MODEL = model
+    return run_one(label, extra, do_eval=do_eval, n_he=N_EVAL, n_gsm=N_EVAL)
+
+
+def main():
+    state = load_state()
+    models = model_options()
+    best = dict(state["best"])
+    base = measure(state, best, models, with_eval=True)
+    state["best_tps"], state["best_eval"] = base["tps"], base["eval"]
+    save(state)
+    while True:
+        models = model_options()
+        slots = dict(SLOTS)
+        slots["model"] = ("quality", {m: None for m in models})
+        changed = False
+        for slot, (kind, opts) in slots.items():
+            for opt in opts:
+                if opt == best[slot]:
+                    continue
+                cand = dict(best, **{slot: opt})
+                needs_eval = kind == "quality"
+                r = measure(state, cand, models, with_eval=needs_eval)
+                if r["tps"] < state["best_tps"] * MIN_GAIN:
+                    continue
+                if needs_eval and (r["eval"] is None or r["eval"] < state["best_eval"]):
+                    print(f"=== {slot}={opt} faster ({r['tps']}) but scored {r['eval']} < {state['best_eval']}", flush=True)
+                    continue
+                if not needs_eval and state["best_eval"] is not None:
+                    r["eval"] = state["best_eval"]
+                best = cand
+                state["best"], state["best_tps"] = best, r["tps"]
+                if r["eval"] is not None:
+                    state["best_eval"] = r["eval"]
+                state["history"].append({"slot": slot, "opt": opt, "tps": r["tps"], "eval": r["eval"]})
+                save(state)
+                changed = True
+                print(f"=== NEW BEST {state['best_tps']} tok/s (eval {state['best_eval']}/{2 * N_EVAL}): {key(best)}", flush=True)
+        if not changed:
+            print(f"=== CONVERGED at {state['best_tps']} tok/s: {key(best)}", flush=True)
+            break
+
+
+if __name__ == "__main__":
+    main()
+
+
+"""Byte roofline of one verify step of Qwen4-35B-A3B IQ2_XXS on this PC, from the GGUF and the routing trace.
+T(B) = dense bytes / VRAM bw + cached expert bytes / VRAM bw + missed expert bytes / PCIe bw (+ draft), per B tokens.
+Distinct experts per layer for B tokens: unions of consecutive verify calls of route.bin (4 tokens each).
+Miss rate: LRU replay of the same trace at the given cache size. CPU only."""
+import sys, struct
+import numpy as np
+sys.path.insert(0, './src/llama.cpp-59b716523/gguf-py')
+import gguf
+
+VRAM_BW, PCIE_BW = 448e9, 24e9     # spec GDDR6; measured pinned-host reads 23-26 GB/s
+K, NL, NE = 8, 40, 256
+r = gguf.GGUFReader('./models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf')
+dense = 0; exp_bytes = np.zeros(NL)
+for t in r.tensors:
+    n = t.name
+    if '_exps' in n:
+        il = int(n.split('.')[1])
+        if il < NL:
+            exp_bytes[il] += int(t.n_bytes) / NE
+    elif not (n.startswith('token_embd') or 'nextn' in n or n.startswith('blk.40.')):
+        dense += int(t.n_bytes)
+print(f'dense bytes read per step {dense/1e9:.2f} GB -> {dense/VRAM_BW*1e3:.2f} ms; one expert (gate+up+down) {exp_bytes.mean()/2**20:.2f} MiB avg')
+
+data = open('bench/logs/route.bin', 'rb').read()
+calls, cur, pos = [], {}, 0
+while pos + 16 <= len(data):
+    kind, il, nt, ne0 = struct.unpack_from('<4i', data, pos); pos += 16
+    a = np.frombuffer(data, dtype=np.float32, count=nt * ne0, offset=pos); pos += 4 * nt * ne0
+    if kind != 1:
+        continue
+    if il in cur:
+        calls.append(cur); cur = {}
+    cur[il] = np.argsort(-a.reshape(nt, ne0), axis=1)[:, :K]
+U = {}
+for B in (1, 2, 3, 4, 8, 16, 32, 64):
+    vals = []
+    for ci in range(0, len(calls) - 16, 7):
+        per = []
+        for il in range(NL):
+            parts = [calls[ci + j][il] for j in range((B + 3) // 4) if il in calls[ci + j]]
+            if parts:
+                per.append(len(np.unique(np.concatenate(parts, axis=0)[:B])))
+        vals.append(np.mean(per))
+    U[B] = float(np.mean(vals))
+print('distinct experts per layer for B tokens:', {b: round(u, 1) for b, u in U.items()})
+
+def miss_rate(cap_mib):
+    cap = int(cap_mib * 2**20 / exp_bytes.mean())
+    last = np.full((NL, NE), -1.0); cached = np.zeros((NL, NE), bool); n = 0; clock = 0; miss = acc = 0
+    for ci, c in enumerate(calls):
+        for il, top in c.items():
+            u = np.unique(top); new = u[~cached[il, u]]
+            if ci > len(calls) // 5:
+                miss += len(new); acc += len(u)
+            need = n + len(new) - cap
+            if need > 0:
+                sc = np.where(cached, last, np.inf); sc[il, u] = np.inf
+                ev = np.argpartition(sc.ravel(), need - 1)[:need]; cached.ravel()[ev] = False; n -= need
+            cached[il, new] = True; n += len(new); clock += 1; last[il, u] = clock
+    return miss / acc
+
+AL = {4: 3.40, 5: 3.56, 6: 3.95, 7: 4.11, 8: 4.66}  # n3..n6 measured here (1 + n*accept), 8 = model card greedy pooled
+draft_ms = (219e6 + 333e6) / VRAM_BW * 1e3
+for cap in (3700, 4400, 5900):
+    m = miss_rate(cap)
+    print(f'cache {cap} MiB: miss rate {100*m:.1f}% of distinct experts at B=4')
+    for B in (4, 5, 6, 7, 8):
+        u = np.interp(B, [4, 8], [U[4], U[8]])
+        e = u * exp_bytes.sum()
+        t_dense = dense / VRAM_BW * 1e3
+        t_hit = e * (1 - m) / VRAM_BW * 1e3
+        t_miss = e * m / PCIE_BW * 1e3
+        serial = t_dense + t_hit + t_miss + draft_ms
+        overlap = max(t_dense + t_hit, t_miss) + draft_ms   # misses fully hidden behind VRAM work (perfect prefetch)
+        print(f'  B={B} AL={AL[B]:.2f}: dense {t_dense:.2f} + hits {t_hit:.2f} + misses {t_miss:.2f} + draft {draft_ms:.2f} ms'
+              f' -> {AL[B]/serial*1e3:4.0f} tok/s serial, {AL[B]/overlap*1e3:4.0f} tok/s with misses hidden')
+
+
+"""Would a pre-copy of predicted misses (SGLang #51279 style) take misses off the critical path here?
+Replays a Q4_PREDDUMP dump (per decode call and layer: attention input, FFN input, router logits) through the expert
+cache (one LRU pool, warmed first with the routing trace route.bin) and, per layer, copies up to N predicted experts
+that are not resident before the layer routes. Predictor: router[L] applied to an earlier input.
+usage: precopy_sim.py <pred.bin> <route.bin> <cache MiB>   (CPU only)"""
+import sys, struct
+import numpy as np
+sys.path.insert(0, './src/llama.cpp-59b716523/gguf-py')
+import gguf
+
+try:
+    import psutil
+    psutil.Process().nice(psutil.IDLE_PRIORITY_CLASS)
+except Exception:
+    pass
+
+K, NL, NE = 8, 40, 256
+cap = int(float(sys.argv[3]) / 0.867)
+
+r = gguf.GGUFReader('./models/qwen4-iq2_xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf')
+W = {int(t.name.split('.')[1]): np.asarray(t.data, dtype=np.float32).reshape(NE, -1)
+     for t in r.tensors if t.name.endswith('ffn_gate_inp.weight')}
+
+def records(path):
+    data = open(path, 'rb').read()
+    pos = 0
+    while pos + 16 <= len(data):
+        kind, il, nt, ne0 = struct.unpack_from('<4i', data, pos); pos += 16
+        if pos + 4 * nt * ne0 > len(data): break
+        yield kind, il, np.frombuffer(data, dtype=np.float32, count=nt * ne0, offset=pos).reshape(nt, ne0)
+        pos += 4 * nt * ne0
+
+warm = [(il, np.unique(np.argsort(-a, axis=1)[:, :K])) for kind, il, a in records(sys.argv[2]) if kind == 1]
+
+calls, cur = [], None
+for kind, il, a in records(sys.argv[1]):
+    if cur is None or (kind == 0 and il == 0 and 0 in cur['logits']):
+        cur = {'attn': {}, 'ffn': {}, 'logits': {}}; calls.append(cur)
+    if kind == 0:
+        (cur['ffn'] if il in cur['attn'] else cur['attn'])[il] = a
+    else:
+        cur['logits'][il] = a
+ntok = [next(iter(c['logits'].values())).shape[0] for c in calls if c['logits']]
+print(f'warm-up layer-steps {len(warm)}, calls {len(calls)}, tokens/call {np.mean(ntok):.2f}, cache {cap} experts', flush=True)
+
+def predict(c, T, src, kpred):
+    x = c['ffn'].get(T - 1) if src == 'ffn_prev' else c['attn'].get(T)
+    if x is None or T not in W: return None
+    lg = x @ W[T].T
+    p = np.exp(lg - lg.max(axis=1, keepdims=True)); p /= p.sum(axis=1, keepdims=True)
+    top = np.argsort(-lg, axis=1)[:, :kpred]
+    score = np.zeros(NE)
+    for t in range(top.shape[0]):
+        score[top[t]] = np.maximum(score[top[t]], p[t, top[t]])
+    cand = np.nonzero(score)[0]
+    return cand[np.argsort(-score[cand])]
+
+def run(src, kpred, nmax):
+    last = np.full((NL, NE), -1.0); cached = np.zeros((NL, NE), bool); n = 0; clock = 0.0
+    def touch(il, ex):
+        nonlocal n, clock
+        new = ex[~cached[il, ex]]
+        need = n + len(new) - cap
+        if need > 0:
+            sc = np.where(cached, last, np.inf); sc[il, ex] = np.inf
+            ev = np.argpartition(sc.ravel(), need - 1)[:need]
+            cached.ravel()[ev] = False; n -= need
+        cached[il, new] = True; n += len(new)
+        clock += 1; last[il, ex] = clock
+    for il, ex in warm:
+        touch(il, ex)
+    miss = saved = wasted = acc = 0
+    for c in calls:
+        for T in range(NL):
+            if T not in c['logits']: continue
+            true = np.unique(np.argsort(-c['logits'][T], axis=1)[:, :K])
+            copied = np.array([], dtype=np.int64)
+            if nmax:
+                cand = predict(c, T, src, kpred)
+                if cand is not None:
+                    copied = cand[~cached[T, cand]][:nmax]
+                    if len(copied): touch(T, copied)
+            m = true[~cached[T, true]]
+            s = np.intersect1d(true, copied)
+            miss += len(m) + len(s); saved += len(s); wasted += len(copied) - len(s); acc += len(true)
+            touch(T, true)
+    return miss, saved, wasted, acc
+
+base = run(None, 0, 0)
+print(f'no pre-copy: {base[0]} misses of {base[3]} accesses ({100 * base[0] / base[3]:.2f}%)', flush=True)
+for src in ('ffn_prev', 'attn_same'):
+    for kpred in (8, 12, 16):
+        for nmax in (1, 2, 3, 4, 6, 8):
+            miss, saved, wasted, acc = run(src, kpred, nmax)
+            crit = miss - saved
+            print(f'{src:9s} top-{kpred:2d} max {nmax}/layer: critical misses {crit} ({100 * (1 - crit / base[0]):5.1f}% fewer than none),'
+                  f' saved {saved}, wasted copies {wasted} ({wasted / max(len(calls), 1):.1f}/call)', flush=True)
+
+
+"""Checks the Qwen4 gateway end to end the way OpenCode uses it: discovery, then a streamed chat with a tool.
+usage: python bench/gateway_smoke.py [checkpoint id, default qwen4-best]"""
+import json, sys, time, urllib.request
+
+BASE = 'http://127.0.0.1:11435'
+cid = sys.argv[1] if len(sys.argv) > 1 else 'qwen4-best'
+tags = json.load(urllib.request.urlopen(BASE + '/api/tags', timeout=5))
+print('listed:', [m['name'] for m in tags['models']])
+req = {
+    'model': cid, 'stream': True, 'max_tokens': 200, 'temperature': 0,
+    'messages': [{'role': 'user', 'content': 'What is the weather in Paris? Use the tool.'}],
+    'tools': [{'type': 'function', 'function': {'name': 'get_weather', 'description': 'weather for a city',
+               'parameters': {'type': 'object', 'properties': {'city': {'type': 'string'}}, 'required': ['city']}}}],
+}
+t0 = time.time()
+r = urllib.request.urlopen(urllib.request.Request(BASE + '/v1/chat/completions', data=json.dumps(req).encode(),
+                                                  headers={'Content-Type': 'application/json'}), timeout=900)
+first, text, calls = None, '', ''
+for line in r:
+    line = line.decode().strip()
+    if not line.startswith('data:') or line == 'data: [DONE]':
+        continue
+    first = first or time.time() - t0
+    d = json.loads(line[5:])['choices'][0]['delta']
+    text += d.get('content') or ''
+    for tc in d.get('tool_calls') or []:
+        calls += (tc.get('function') or {}).get('name') or ''
+        calls += (tc.get('function') or {}).get('arguments') or ''
+print(f'{cid}: first chunk after {first:.1f} s (includes the model load), total {time.time() - t0:.1f} s')
+print('tool call:', calls or None, '| text:', text[:200])
+sys.exit(0 if calls else 1)
+
+
+"""What Unsloth's dynamic (UD) quants of Qwen4-35B-A3B do: the type of every tensor kind per layer, from the local
+GGUF headers (no weights read). Prints one row per tensor kind with the type per layer, grouped, for each quant.
+usage: python research/ud_recipe.py <gguf> [<gguf> ...]"""
+import sys, re, collections
+sys.path.insert(0, './src/llama.cpp-59b716523/gguf-py')
+import gguf
+
+def recipe(path):
+    r = gguf.GGUFReader(path)
+    kinds = collections.defaultdict(dict)  # kind -> layer -> type
+    sizes = collections.Counter()
+    for t in r.tensors:
+        m = re.match(r'blk\.(\d+)\.(.*)', t.name)
+        kind, il = (m.group(2), int(m.group(1))) i
+
+Question: Nathan planted 5 strawberry plants and 7 tomato plants. He harvested 14 strawberries from each plant and 16 tomatoes from each plant. He then distributed the strawberries and tomatoes into baskets of 7. He sold a basket of strawberries for $9 and a basket of tomatoes for $6. How much money does Nathan make from his harvest?
+Answer: Nathan harvested a total of 5 x 14 = <<5*14=70>>70 strawberries
+He harvested a total of 7 x 16 = <<7*16=112>>112 tomatoes.
+He was able to fill 70/7 = <<70/7=10>>10 baskets with strawberries.
+He was able to fill 112/7 = <<112/7=16>>16 baskets with tomatoes.
+He made 10 x $9 = $<<10*9=90>>90 from the strawberries.
+He made 16 x $ 6 = $<<16*6=96>>96 from the tomatoes.
+All together, he made $90 + $96 = $<<90+96=186>>186 from his harvest.
+#### 186
+
+Question: Randy feeds his pigs 10 pounds of feed per pig per day.  If Randy has 2 pigs, how many pounds of pig feed will Randy's pigs be fed per week?
+Answer: 2 pigs fed for 7 days is a total of 7*2=<<7*2=14>>14 feedings.
+At 10 pounds per feeding, this amounts to a total of 10*14=<<10*14=140>>140 pounds of pig feed per week.
+#### 140
+
+Question: Darma can eat 20 peanuts in 15 seconds. At this same rate, how many peanuts could she eat in 6 minutes?
+Answer: There are 60 * 6 = <<60*6=360>>360 seconds in 6 minutes.
+Then there are 360/15 = <<360/15=24>>24 sets of 15 seconds.
+So, Darma could eat 24 x 20 = <<24*20=480>>480 peanuts.
+#### 480
+
+Question: A survey was conducted by a school to the parents about their children's online class experience. Fifteen percent of the respondents rated Excellent; 60% rated Very Satisfactory; 80% of the remaining respondents rated Satisfactory and the rest rated Needs Improvement. If 120 parents answered the survey, how many of them rated Needs Improvement?
+Answer: The total percentage of those who rated Excellent or Very Satisfactory is 15% + 60% = 75%.
+Seventy-five percent of the parents is 120 x 75/100 = <<120*75/100=90>>90.
+Hence, 120 - 90 = <<120-90=30>>30 students rated either Satisfactory or Needs Improvement.
+A total of 30 x 80/100 = <<30*80/100=24>>24 parents rated Satisfactory.
+Therefore, 30 - 24 = <<30-24=6>>6 parents rated Needs Improvement.
+#### 6
+
+Question: Ashton had two boxes of pencils with fourteen pencils in each box. He gave six pencils to his brother. How many pencils did Ashton have left?
+Answer: Ashton had 2 boxes * 14 pencils = <<2*14=28>>28 pencils.
+Ashton had 28 pencils - 6 = <<28-6=22>>22 pencils left.
+#### 22
+
+Question: DeShaun always wins the award in English class for reading the most books over the summer. This year is no different. Summer break is 80 days long. When he arrives, he notifies the teacher that he read 60 books over the summer. Each book averaged 320 pages long. The person closest to him read 75% as much as he did. How many pages did the second person read on average each day of break?
+Answer: Deshaun read 19,200 pages because 60 x 320 = <<60*320=19200>>19,200
+The person closest to him read 14, 400 pages because 19,200 x .75 = <<14400=14400>>14,400
+They read 180 pages a day because 14, 400 / 80 = <<14400/80=180>>180
+#### 180
+
+Question: A shoe company sells $4000 worth of shoes every month. If they want to make $60000 in an entire year how many more dollars per month should they make selling shoes?
+Answer: The amount of money they currently make in a year is 12 * 4000 = $<<12*4000=48000>>48000.
+The additional amount they need to make is $60000 - $48000= $<<60000-48000=12000>>12000 per year.
+So, they should make $12000 / 12 = $<<12000/12=1000>>1000 more every month.
+#### 1000
+
+Question: A parking garage near Nora's house is 4 stories tall. There are 100 spots per level. There are 58 open parking spots on the first level. There are 2 more open parking spots on the second level than on the first level, and there are 5 more open parking spots on the third level than on the second level. There are 31 open parking spots on the fourth level. How many full parking spots are there in all?
+Answer: There are 4 levels * 100 spots = <<4*100=400>>400 possible parking spots.
+The second level has 58 open spots + 2 = <<58+2=60>>60 open spots.
+The third level has 60 open spots + 5 = <<60+5=65>>65 open spots.
+Total open spots are 58 + 60 + 65 + 31 = <<58+60+65+31=214>>214 open spots.
+If there are 400 possible spots – 214 open spots = <<400-214=186>>186 full spots.
+#### 186
+
+Question: Aubrie has four cards with the labels W, X, Y, Z printed on them. W is tagged with the number 200, X is tagged with half the number W is tagged with, Y is tagged with the total of X and W's tags and Z is tagged with the number 400. Calculate the total of all the tagged numbers.
+Answer: If the card with the letter X has half the number the card with letter W has, it has 1/2*200= 100
+Together, cards with letters W and X have tags that total 100+200 = <<100+200=300>>300.
+If the card with the letter Y has the total of the numbers cards with letters, W and X have, then the total for cards with letters W, X, and Y is 300+300 = 600
+Since the card with the letter Z has a tag of 200, the total of the numbers the tags have is 600+400= 1000
+#### 1000
+
+Question: Sienna gave Bailey half of her suckers. Jen ate half and gave the rest to Molly. Molly ate 2 and gave the rest to Harmony. Harmony kept 3 and passed the remainder to Taylor. Taylor ate one and gave the last 5 to Callie. How many suckers did Jen eat?
+Answer: Taylor received 5 + 1 = <<5+1=6>>6 suckers.
+Harmony was given 3 + 6 = <<3+6=9>>9 suckers.
+Molly received 9 + 2 = <<9+2=11>>11 suckers from Jen.
+Jen originally had 11 * 2 = <<11*2=22>>22 suckers.
+Jen ate 22 – 11 = <<22-11=11>>11 suckers.
+#### 11
+
+Question: Kylie has 5 daisies. Her sister gave her another 9 daisies. Kylie then gave half her daisies to her mother. How many daisies does Kylie have left?
+Answer: Kylie had 5 + 9 = <<5+9=14>>14 daisies.
+She has 14/2 = <<14/2=7>>7 daisies left.
+#### 7
+
+Question: Judson, Camilo, and Kenny decided to contribute money to paint their house. Judson contributed $500, Kenny contributed 20% more money than Judson, and Camilo contributed $200 more than Kenny. How much was the cost of painting the house?
+Answer: If Judson paid $500, Kenny contributed 20/100*$500 = $<<500*20/100=100>>100 more than Judson.
+In total, Kenny contributed $500+$100 = $<<500+100=600>>600
+Kenny and Judson contributed a total of $600+$500 = $<<600+500=1100>>1100
+If Camilo contributed $200 more than Kenny, then he contributed $600+$200 = $800
+The total amount of money the three contributed for the house painting is $1100+$800 = $<<1100+800=1900>>1900
+#### 1900
+
+Question: Jerry owes a loan shark $200. The loan shark charges Jerry 10% interest compounded monthly. (This means that every month the loan shark adds Jerry's interest amount to his loan, and the next month Jerry has to pay 10% on the new total). If Jerry doesn't make any payments, how much (in dollars) does the loan shark charge in interest the second month?
+Answer: First calculate how much the loan shark charges in interest the first month by multiplying the loan amount by the interest rate: $200 * 10% = $<<200*10*.01=20>>20
+Now add the interest amount to the original amount of the loan to find Jerry's new total: $200 + $20 = $<<200+20=220>>220
+Now multiply the new total by 10% to find out how much Jerry owes the loan shark in interest the second month: $220 * 10% = $<<220*10*.01=22>>22
+#### 22
+
+Question: A train travels 360 miles in 3 hours. At the same rate, how many additional hours would it take to travel an additional 240 miles?
+Answer: The rate is 360/3=<<360/3=120>>120 mph.
+Then it would take 240/120=<<240/120=2>>2 additional hours.
+#### 2
+
+Question: Al is 25 pounds heavier than Ben. Ben is 16 pounds lighter than Carl. If Ed weighs 146 pounds and is 38 pounds lighter than Al, find the weight of Carl.
+Answer: Al weighs 146 + 38 = <<146+38=184>>184 pounds.
+Ben weighs 184 - 25 = <<184-25=159>>159 pounds.
+Carl weighs 159 + 16 = <<159+16=175>>175 pounds.
+#### 175
+
+Question: Wendi lives on a plot of land that is 200 feet by 900 feet of grassland.  She raises rabbits on her property by allowing the rabbits to graze on the grass that grows on her land.  If one rabbit can eat enough grass to clear ten square yards of lawn area per day, and Wendi owns 100 rabbits, how many days would it take for Wendi's rabbits to clear all the grass off of her grassland property?
+Answer: One square yard is the same as 3 feet by 3 feet, or 3*3=<<1*3*3=9>>9 square feet.
+Ten square yards is 9*10=<<10*9=90>>90 square feet.
+Therefore, 100 rabbits can clear 100*90=<<100*90=9000>>9,000 square feet of grassland per day.
+A 200 ft by 900 ft area is 200*900=<<200*900=180000>>180,000 square feet.
+Thus, 180,000 sq ft can be cleared by 100 rabbits in 180,000/9000=<<180000/9000=20>>20 days
+#### 20
+
+Question: Maci is planning for the new school year and goes to the store to buy pens. She needs ten blue pens and 15 red pens. If a blue pen costs ten cents each and a red pen costs twice as much as the blue pen, how much money does Maci pay for the pens?
+Answer: Maci pays 10 * $0.10 = $<<10*0.10=1>>1 for the blue pens.
+Each red pen costs 2*$0.10 = $<<2*0.10=0.20>>0.20
+She pays 15*$0.20 = $<<15*0.20=3.00>>3.00 for the red pens.
+To buy all the pens she needs, Maci pays $3+$1= $<<3+1=4>>4
+#### 4
+
+Question: Three old cars displayed in an auction event have different manufacture dates. The first car, made in 1970,  was made 10 years earlier than the second car. The third car was manufactured 20 years later after the second car was manufactured. Calculate the year that the third car was made.
+Answer: If the first car was made 10 years earlier than the second car, then the manufacture date for the second car is 1970+10 = 1980
+The third car was manufactured 20 years after the second car was made, which is 1980+20 = 2000
+#### 2000
+
+Question: James buys 5 packs of beef that are 4 pounds each.  The price of beef is $5.50 per pound.  How much did he pay?
+Answer: He bought 5*4=<<5*4=20>>20 pounds of beef
+So he paid 20*5.5=$<<20*5.5=110>>110
+#### 110
+
+Question: Bill's roof can bear 500 pounds of weight. If 100 leaves fall on his roof every day, and 1000 leaves weighs 1 pound, how many days will it take for his roof to collapse?
+Answer: First, find how many leaves the roof can hold: 500 pounds * 1000 leaves/pound = <<500*1000=500000>>500000 leaves
+Then divide that by the number of leaves that fall each day to find how many days before the roof collapses: 500000 leaves / 100 leaves/day = <<500000/100=5000>>5000 days
+#### 5000
+
+Question: Luke takes a 70-minute bus to work every day. His coworker Paula takes 3/5 of this time to arrive by bus at work. If Luke takes a bike ride back home every day, 5 times slower than the bus, and Paula takes the bus back home, calculate the total amount of time, in minutes, they take traveling from home to work and back each day.
+Answer: When Luke takes the 70-minute bus to work, his coworker Paula takes 3/5*70 = <<70*3/5=42>>42 minutes to travel from home to work.
+From work to home, Paula spends the same amount of time she spent going to work, giving a total of 42+42 = <<42+42=84>>84 minutes in a day traveling.
+From work to home, while riding the bike, Luke spends 5*70 = <<5*70=350>>350 minutes on the road.
+The total time Luke takes to travel from home to work and back is 350+70 = <<350+70=420>>420 minutes.
+Together, Luke and Paula takes 420+84 = <<420+84=504>>504 minutes
+#### 504
+
+Question: Janet makes 50 snowballs and her brother makes 150 snowballs. What percentage of the snowballs did Janet make?
+Answer: First add the number of snowballs each person made to find the total: 50 snowballs + 150 snowballs = <<50+150=200>>200 snowballs
+Then divide the number Janet made by the total number and multiply by 100% to express the answer as a percentage: 50 snowballs / 200 snowballs * 100% = 25%
+#### 25
+
+Question: To make a living, Carl needs to drive a car for 2 hours every day. After he got promoted he needs to drive for 6 more hours every week. How many hours will Carl drive in two weeks?
+Answer: Every week Carl needs to drive additional 6 hours, so in two weeks that would make 2 * 6 = <<2*6=12>>12 additional hours.
+Two weeks of driving 2 hours every day, means 14 * 2 = <<14*2=28>>28 hours of driving.
+So during two weeks, Carl will drive 28 + 12 = <<28+12=40>>40 hours.
+#### 40
+
+Question: Tim is stuck in traffic for twice as long as he was driving.  He drove 5 hours.  How long was the trip?
+Answer: He was stuck in traffic for 5*2=<<5*2=10>>10 hours
+So his trip took 10+5=<<10+5=15>>15 hours
+#### 15
+
+Question: A play was held in an auditorium and its ticket costs $10. An auditorium has 20 rows and each row has 10 seats. If only 3/4 of the seats were sold, how much was earned from the play?
+Answer: There are 20 x 10 = <<20*10=200>>200 seats in the auditorium.
+Only 200 x 3/4 = <<200*3/4=150>>150 seats were sold.
+Hence, the earnings from the play is $10 x 150 = $<<10*150=1500>>1500.
+#### 1500
+
+Question: Sylvie is feeding her turtles. Each turtle needs 1 ounce of food per 1/2 pound of body weight. She has 30 pounds of turtles. Each jar of food contains 15 ounces and costs $2.  How much does it cost to feed the turtles?
+Answer: She needs 60 ounces of food because 30 / .5 = <<30/.5=60>>60
+She needs 4 jars of food because 60 / 15 = <<60/15=4>>4
+It will cost $8 to feed them because 4 x 2 = <<4*2=8>>8
+#### 8
+
+Question: Mrs. Lim milks her cows twice a day. Yesterday morning, she got 68 gallons of milk and in the evening, she got 82 gallons. This morning, she got 18 gallons fewer than she had yesterday morning. After selling some gallons of milk in the afternoon, Mrs. Lim has only 24 gallons left. How much was her revenue for the milk if each gallon costs $3.50?
+Answer: Mrs. Lim got 68 gallons - 18 gallons = <<68-18=50>>50 gallons this morning.
+So she was able to get a total of 68 gallons + 82 gallons + 50 gallons = <<68+82+50=200>>200 gallons.
+She was able to sell 200 gallons - 24 gallons = <<200-24=176>>176 gallons.
+Thus, her total revenue for the milk is $3.50/gallon x 176 gallons = $<<3.50*176=616>>616.
+#### 616
+
+Question: Jimmy is setting up a garden. He has three plots: one plot for green beans, one plot for carrots, and one plot for corn. Each corn plant produces 5 times as many servings of veggies as each carrot, and each green bean plant produces half as many servings as each corn plant. If each carrot produces 4 servings of vegetables, and each plot has 9 plants, how many servings of vegetables is Jimmy growing?
+Answer: First, find how many servings one corn plant produces by multiplying the number of carrot servings by 5: 4 servings * 5 = <<4*5=20>>20 servings
+Then find how many servings one green bean plant produces by dividing the number of corn servings by two: 20 servings / 2 = <<20/2=10>>10 servings
+Now multiply the number of servings per carrot plant by the number of carrot plants: 4 servings/plant * 9 plants = <<4*9=36>>36 servings
+Do the same for corn: 20 servings/plant * 9 plants = <<20*9=180>>180 servings
+And do the same for green beans: 10 servings/plant * 9 plants = <<10*9=90>>90 servings
+Now add up the servings for all three types of plant: 36 servings + 180 servings + 90 servings = <<36+180+90=306>>306 servings
+#### 306
+
+Question: Grayson has 100 questions on a test. He answers some of the questions for 2 hours, taking two minutes for each answer, then realizes he doesn't know the rest of the questions. How many questions does Grayson leave unanswered when he submits his test?
+Answer: Each hour contains 60 minutes, so after 2 hours he took 2*60 = <<2*60=120>>120 minutes.
+If each question takes two minutes, then he answered 120/2 = <<120/2=60>>60 questions.
+Unanswered questions is 100-60 = <<100-60=40>>40 questions
+#### 40
+
+Question: There were 10 apples and 5 oranges in the basket. If Emily adds 5 more oranges to the basket, what percentage of the fruit in the basket would be apples?
+Answer: If Emily adds 5 more oranges, there will be a total of 10 + 5 + 5 = <<10+5+5=20>>20 fruits in the basket.
+So, the percentage of the fruit that is apples is 10/20 x 100% = 50%.
+#### 50
+
+Question: The electricity price in Coco's town is $0.10 per kW. Coco's new oven has a consumption rate of 2.4 kWh (kilowatt-hours). How much will Coco pay for using his oven only if he used it for a total of 25 hours last month?
+Answer: If Coco used his oven 25 hours last month and its energy consumption is 2.4 kW per hour, then we consumed a total of 25*2.4= <<25*2.4=60>>60 kW on his oven last month
+If the price of electricity is $0.10 per kW, then 60 kW would cost = $0.10*60 = $<<0.10*60=6>>6
+#### 6
+
+Question: A school has 15 classrooms. One-third of these classrooms have 30 desks in each classroom and the rest have 25 desks in each classroom. Only one student can sit at one desk. How many students can this school accommodate so that everyone has their own desk?
+Answer: One-third of the classrooms have 30 desks, so there are 1/3 * 15 = <<1/3*15=5>>5 c

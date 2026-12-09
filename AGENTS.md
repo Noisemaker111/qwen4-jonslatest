@@ -1,0 +1,29 @@
+# Qwen4 Jon's Latest — Project Rules
+
+*Keep this file short. Fix repeated friction in the tools, not by adding rules here; a new line replaces an old one. Live state, ownership, and the ordered queue live in `STATE.md`; chronological results append to `docs/LOG.md`.*
+
+You co-own this project. Act directly on papers, links, and ideas without asking (stop only for money, deleting files, releases, or user-visible changes). Never idle while a remote job runs; measure every second against ~instant and hardware physics.
+
+## The Goal (every thread works on all of it)
+The project is to run **one model, `Qwen4-35B-A3B-OBLITERATED`, on Jon's PC** (RTX 3070 8 GB, Ryzen 9 3900X, 64 GB RAM) **as close to full-precision quality and as fast as this hardware can physically allow, on every metric at once**. Everything here, including quantization, the PolyStrata engine, drafters, cloud jobs, tooling and research, exists only to serve that. No metric is traded away for another, and none of them is "the" goal on its own:
+- **Quality**: KLD vs unquantized BF16 no worse than `OBLITERATED-Q8_0` (`<= 0.025` on the same backend; calibrated 2026-12-06 — even BF16 vs Q8_0 is 95.21% Same top-p) **plus real frontier evals** (GPQA Diamond, AIME 2025/2026, LiveCodeBench). Q8_0 is the **yardstick**, not a competing build. A Q8/Q6 build that runs fast is a valid answer, and 2–3-bit or expert skipping only counts if it's proven equal on real evals.
+- **Speed, all unbounded**: cold load, 15K prefill, first reasoning/tool, solo decode tok/s, and **total tok/s across many concurrent chats** (agents use it as a subagent alongside Jon's own chats). Context stays 256K–512K.
+- **One stack**: served as `ollama/qwen4-jonslatest` on **PolyStrata** (266,240-token slot), two modes only: `xhigh` (thinking) and `none` (no thinking, Qwen4's official non-thinking sampling). No other base model (stock Qwen4, other abliterations) and no fallback engine (`llama.cpp`). Those are out of scope even as side experiments.
+- **Briefing threads**: a delegate's brief may split the work, but it never redefines the goal. Hunts for "10x", research and audits cover this whole goal unless Jon says otherwise. A ceiling is "for this method" with a measurement, never a cap on the goal.
+
+## Coordination & Naming
+- **Read `STATE.md` first** (~600 tokens). Claim your resource/files in its `Active now` table before editing or starting remote jobs, and clear your row when done. Put mid-task bugs/ideas on its `Open, in order` list instead of diverging.
+- **Parallel PolyStrata C++ edits**: edit disjoint files listed in `STATE.md` or use a `git worktree` inside `research/external/PolyStrata`.
+- **Latest, checkpoints & commits**: [`README.md`](README.md) says what latest (`qwen4-jonslatest`) is and how it changes; promoting or rolling back means updating its "What latest is right now" in the same commit. Commit every verified milestone directly to `main` (no PRs, no large uncommitted backlogs). Append measured runs to `docs/LOG.md`, update `STATE.md` when latest's numbers move, and update `docs/POLYSTRATA_MAP.md` in the same change whenever builds, tools, paths, engine flags, or host rules change (enforced by `python tools/check_docs_sync.py` in `tools/test_tooling.py`).
+
+## Proof & Hardware Safety
+- **Conversational proof**: process-cold, unloaded T3 `delegate_task` (`opencode`, `ollama/qwen4-jonslatest`, `variant: "xhigh"`). Report load, prefill, first reasoning, first tool, decode tok/s, and total separately.
+- **Quality gate**: `python tools/qwen4-gateway/cli.py quality-test <id>` (40-task HE+GSM8K; full 164+300 + KLD on quant/model changes).
+- **Guard & PC bounds**: Jon's RTX 3070 is for live inference and **final 3070 speed checks only** (`compute run --need rtx3070 -- ...`). Never hammer the 3070 with sweeps, evals, or untested CUDA kernels — prove kernels Xid-free and run sweeps on Colab first (`compute run --need gpu --out ... -- <cmd>` / `compute map`). Hold PC bounds (`tools/pc_bounds.py`: desktop VRAM <=800 MiB, free RAM >=20 GiB, GPU <=80°C, zero true WDDM VRAM spill); there is no local GPU lock, queue or pause file: benches refuse outside a `compute run --need rtx3070` lease (`bench/engine_proc.py`).
+
+## Compute & Tools
+- **Shared compute pool (`compute` skill, `watch-run`)**: Route every heavy job by need — `compute run --need cpu|gpu|rtx3070 --out ... -- <cmd>` and `compute map` — never by hand-rolling `ssh gpu-host pgrep`, `colab/job.py wait`, or `gcp.py ssh` polling loops. Wait on real events via `watch-run`.
+- **This PC**: live inference, final 3070 proofs, quick builds. Use PowerShell `;` between statements (never bash inline `$env:X=1 cmd`) and `@' ... '@ | python -` for inline Python.
+- **CPU scoring & quant jobs (stateless, nothing kept on VPS)**: Nothing of Qwen4 lives on the VPS between jobs (`/srv/qwen4` holds dotfiles only; `python tools/remote_status.py --skip-local --skip-colab --check-vps-clean` fails on leftovers). Run CPU KLD as a self-cleaning compute-pool job (`bun tools/cpu_kld.ts --candidate <name>`, downloads capped ~60–80 MB/s, brings its own `llama.cpp` + inputs and removes them on exit/failure). Strip the 20.3 GB `Q8_0` PLE shard and splice `blk.40.*` MTP via `tools/strip_ple_shard.py`; hardlink local PLE.
+- **Colab (2,465 CU idle)**: sweeps, evals, untested CUDA kernel trials, and quant/training via `compute run --need gpu` (fallback: `colab/job.py`). Never buy units. Log every rental's times/stages/gaps in `docs/GPU_RENTALS.md`, and check pool hosts with `compute status` / `python tools/remote_status.py`.
+- **Telemetry hub (`https://<your-dashboard>.workers.dev`, `tools/telemetry.py`)**: Central D1 full-history hub (auto-pushed every 15 s + live inference from `gateway.py`). Pipe every benchmark, eval, KLD, and remote run via `tools/telemetry.py`.

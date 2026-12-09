@@ -1,0 +1,53 @@
+# Models, downloads, logs, archives
+models/
+dl/
+bench/logs/
+bench/dashboard/
+archive/
+
+# Local toolchains, build trees, vendored repos
+tools/venv/
+tools/msvc/
+tools/msvc-cache/
+tools/msvc-wine/
+tools/mamba/
+tools/cudavenv/
+tools/llama-*
+tools/polystrata-*
+tools/qwen4-gateway/poly-tokenizer/
+tools/*.log
+/src/
+research/external/
+
+# Large binaries, weights, profiles, caches
+*.bin
+*.gguf
+*.safetensors
+*.eprof
+*.warm-start
+*.tar.gz
+*.zip
+*.trace
+*.kld
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+bench/bin/
+bench/coldload/logs/
+bench/cupti/
+colab/.wait_*.pid
+__pycache__/
+dashboard/node_modules/
+dashboard/dist/
+dashboard/.wrangler/
+dashboard/.alchemy/
+*.py[cod]
+*.tmp
+bench/daily/data/
+
+
+# Per-run scratch and lock files
+bench/tmp/
+colab/.browser_alloc.lock

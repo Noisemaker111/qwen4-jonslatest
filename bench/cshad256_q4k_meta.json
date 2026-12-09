@@ -1,0 +1,15 @@
+{
+  "mode": "cshad-q4k",
+  "quant": "Q4_K",
+  "had_block": 256,
+  "alpha": 0.25,
+  "beta": 0.25,
+  "folded_tensors": 80,
+  "quantized_tensors": 120,
+  "copied_tensors": 791,
+  "shard1_path": "/srv/qwen4/trellis_work/Qwen4-35B-A3B-OBLITERATED-CSHad256-Q4K-DenseQ8-00001-of-00002.gguf",
+  "shard1_bytes": 22126949280,
+  "shard1_gib": 20.607,
+  "shard2_path": "/srv/qwen4/trellis_work/Qwen4-35B-A3B-OBLITERATED-CSHad256-Q4K-DenseQ8-00002-of-00002.gguf",
+  "elapsed_s": 977.5
+}

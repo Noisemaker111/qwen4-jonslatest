@@ -1,0 +1,2 @@
+# Applied D1 migrations are checked byte-for-byte by alchemy deploy; CRLF checkouts (core.autocrlf on Windows worktrees) fail it
+migrations/*.sql text eol=lf

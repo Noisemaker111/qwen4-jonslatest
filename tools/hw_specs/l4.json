@@ -1,0 +1,28 @@
+{
+  "name": "NVIDIA L4 24 GB (Colab, Linux)",
+  "datasheet": {
+    "gpu": "NVIDIA L4 (AD104, 58 SMs, sm_89)",
+    "vram_gib": 24,
+    "vram_usable_gib": 22.0,
+    "vram_bw_gbs": 300,
+    "pcie": "4.0 x16",
+    "pcie_gbs": 31.5,
+    "fp32_tflops": 30.3,
+    "dp4a_tops": 60.6,
+    "int8_mma_tops": 242.5,
+    "fp16_mma_tflops": 121.0,
+    "cpu": "Colab host Xeon (vCPUs vary)",
+    "ram_bw_gbs": 40.0,
+    "cpu_threads": 12,
+    "disk_gbs": 1.0,
+    "sources": [
+      "NVIDIA L4 datasheet (300 GB/s, 30.3 FP32, 242 INT8 dense / 485 sparse, 121 FP16 dense)"
+    ],
+    "launch_host_us": 3.0,
+    "sync_roundtrip_us": 10.0,
+    "graph_replay_host_us": 3.0,
+    "graph_node_dev_us": 0.6,
+    "copy_issue_us": 3.0,
+    "small_h2d_sync_us": 15.0
+  }
+}
