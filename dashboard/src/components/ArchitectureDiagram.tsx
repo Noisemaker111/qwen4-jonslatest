@@ -205,7 +205,7 @@ export function ArchitectureDiagram({ facts, pc }: Props) {
 
           <rect x="10" y="48" width="148" height="86" rx="5" fill="var(--surface-subtle)" stroke="var(--rule)" strokeWidth="1" />
           <text x="18" y="66" fontSize="11" fontWeight="600" fill="var(--ink)">
-            VPS (ssh gpu-host)
+            VPS (ssh my-vps)
           </text>
           <text x="18" y="82" fontSize="10" fontFamily="var(--mono)" fill="var(--ink-muted)">
             llama-quantize (CPU)

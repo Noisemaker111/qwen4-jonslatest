@@ -318,7 +318,7 @@ describe("Worker fail-closed ingest authentication", () => {
   });
 
   it("accepts valid bearer token with 200 and serves public read routes", async () => {
-    const secret = "fedcba9876543210fedcba9876543210";
+    const secret = "fedcba9876543210fedcba9876543210"; // public-leak: ok (test fixture)
     const env = createFakeEnv(secret);
 
     const health = await worker.fetch(new Request("https://example.test/api/health"), env);
@@ -348,7 +348,7 @@ describe("Worker fail-closed ingest authentication", () => {
   });
 
   it("ingests and serves full history with downsampling, inference events, and idempotent agent runs", async () => {
-    const secret = "fedcba9876543210fedcba9876543210";
+    const secret = "fedcba9876543210fedcba9876543210"; // public-leak: ok (test fixture)
     const env = createFakeEnv(secret);
     const now = Date.now();
 

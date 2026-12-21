@@ -1058,7 +1058,7 @@ export function deriveLiveProgressItems(
     id: "vps-qwen4",
     host: "vps",
     hostBadge: "VPS qwen4",
-    sessionOrArea: "VPS ssh gpu-host",
+    sessionOrArea: "VPS ssh my-vps",
     title: vpsIsActive ? `VPS qwen4 — ${vpsMilestone}` : "VPS qwen4 — CPU Quant & Quality Server",
     status: !vps.reachable ? "offline" : vpsIsActive ? "running" : "idle",
     statusLabel: !vps.reachable ? "Offline" : vpsIsActive ? "Running" : "Idle",

@@ -1,4 +1,4 @@
-"""Follow a detached job on the VPS or a GCP VM over ONE ssh stream until its process exits: replaces `ssh gpu-host
+"""Follow a detached job on the VPS or a GCP VM over ONE ssh stream until its process exits: replaces `ssh my-vps
 pgrep ...` / `gcp.py ssh <vm> "tail ..."` polling loops (wait-audit 2026-12-07: 2.3 h + 2.1 h of re-run polls).
 
 New jobs do not need this: `compute run --need cpu|gpu --out ... -- <cmd>` streams their output and returns their exit

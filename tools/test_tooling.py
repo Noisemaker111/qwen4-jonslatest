@@ -409,7 +409,7 @@ class TestDashboardResilience(unittest.TestCase):
             "| Area / Resource | Owner (Thread) | Doing | Files / Session | Updated |\n"
             "|---|---|---|---|---|\n"
             "| Local RTX 3070 | `thread-a` | Cold xhigh proof | `bench/ab.py` | 15:00 |\n"
-            "| VPS (`ssh gpu-host`) | `thread-b` | Running KLD | `vps/job.sh` | 15:01 |\n"
+            "| VPS (`ssh my-vps`) | `thread-b` | Running KLD | `vps/job.sh` | 15:01 |\n"
             "| Colab | `thread-c` | H100 GPTQ | `colab/job.sh` | 15:02 |\n"
         )
         all_busy = dashboard.parse_state_md(all_busy_md)
@@ -421,7 +421,7 @@ class TestDashboardResilience(unittest.TestCase):
             "| Area / Resource | Owner (Thread) | Doing | Files / Session | Updated |\n"
             "|---|---|---|---|---|\n"
             "| Local RTX 3070 | *free (compute run --need rtx3070)* | Ready | — | 15:00 |\n"
-            "| VPS (`ssh gpu-host`) | idle | Waiting | — | 15:01 |\n"
+            "| VPS (`ssh my-vps`) | idle | Waiting | — | 15:01 |\n"
         )
         all_idle = dashboard.parse_state_md(all_idle_md)
         self.assertEqual(len(all_idle['active_now']), 2)
@@ -432,7 +432,7 @@ class TestDashboardResilience(unittest.TestCase):
             "| Area / Resource | Owner (Thread) | Doing | Files / Session | Updated |\n"
             "|---|---|---|---|---|\n"
             "| Local RTX 3070 | *free* | Idle | — | 15:00 |\n"
-            "| VPS (`ssh gpu-host`) | `thread-b` | Running KLD | `vps/job.sh` | 15:01 |\n"
+            "| VPS (`ssh my-vps`) | `thread-b` | Running KLD | `vps/job.sh` | 15:01 |\n"
         )
         mixed = dashboard.parse_state_md(mixed_md)
         self.assertTrue(any(r['is_idle'] for r in mixed['active_now']))
@@ -2007,7 +2007,7 @@ class TestQualityCliAndEvalSuite(unittest.TestCase):
 
         # Fallback from missing local docker -> compute-pool probe; rejects unverified network isolation.
         with mock.patch.object(eval_suite.shutil, "which", return_value=None), \
-             mock.patch.object(eval_suite, "_detect_compute_pool_sandbox", return_value={"kind": "compute-docker", "host": "build-box", "image": "python:3.12-slim"}) as m_pool:
+             mock.patch.object(eval_suite, "_detect_compute_pool_sandbox", return_value={"kind": "compute-docker", "host": "build-host", "image": "python:3.12-slim"}) as m_pool:
             sb = eval_suite.detect_humaneval_sandbox()
         self.assertEqual(sb["kind"], "compute-docker")
         m_pool.assert_called_once()
@@ -2042,7 +2042,7 @@ class TestQualityCliAndEvalSuite(unittest.TestCase):
             )
             fake_sb = {
                 "kind": "compute-docker", "compute_cmd": ["compute"], "scorer_script": scorer_script,
-                "image": "python:3.12-slim", "host": "build-box", "docker_version": "29.10.1",
+                "image": "python:3.12-slim", "host": "build-host", "docker_version": "29.10.1",
             }
             def fake_chat(_url, prompt, *_a, **_kw):
                 content = "#### 4" if "2+2" in prompt else "```python\ndef f(a, b): return a + b\n```"
@@ -2057,7 +2057,7 @@ class TestQualityCliAndEvalSuite(unittest.TestCase):
             self.assertEqual(summary["status"], "PASS")
             self.assertTrue(summary["promotion_eligible"])
             self.assertEqual(summary["sandbox"], "compute-docker")
-            self.assertEqual(summary["sandbox_host"], "build-box")
+            self.assertEqual(summary["sandbox_host"], "build-host")
             self.assertEqual(summary["sandbox_network"], "none")
 
     def test_gsm8k_not_blocked_by_missing_humaneval_sandbox(self):

@@ -555,7 +555,7 @@ class MilestoneTests(unittest.TestCase):
         self.assertEqual(job.remote_posix('C:/Program Files/Git' + shard, root), shard)
         self.assertEqual(job.remote_posix('C:\\Program Files\\Git\\content\\out', root), '/content/out')
         self.assertEqual(job.remote_posix('C:/Program Files/Git/a;C:/Program Files/Git/b', root), '/a:/b')
-        for keep in (shard, '2e-4', '-ncmoe 8', 'C:/Users/x/model.gguf', ''):
+        for keep in (shard, '2e-4', '-ncmoe 8', 'C:/Users/x/model.gguf', ''):  # public-leak: ok (made-up path)
             self.assertEqual(job.remote_posix(keep, root), keep)
         with mock.patch.object(job, '_msys_root', return_value=root):
             seen = {}

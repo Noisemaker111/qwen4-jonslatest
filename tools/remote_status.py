@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1-command JSON status across local PC (gateway + GPU), Colab (sessions + CU), and VPS (ssh gpu-host).
+"""1-command JSON status across local PC (gateway + GPU), Colab (sessions + CU), and VPS (ssh my-vps).
 
 Clearly distinguishes `probe_status: "error"` (failed status collection) from `"idle"` (verified
 reachable & idle) and `"active"` (verified reachable & active work) on every host.

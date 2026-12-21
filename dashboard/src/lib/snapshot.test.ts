@@ -226,7 +226,7 @@ describe("telemetry normalizer and Effect schemas", () => {
 ## Active now
 | Area / Resource | Owner (Thread) | Doing | Files / Session | Updated |
 |---|---|---|---|---|
-| VPS (\`ssh gpu-host\`) | \`<thread>\` | \`OBLITERATED-Q6-97Plus\` 32/32 KLD done (\`95.404%\` Same top-p, \`0.02147\` KLD) | \`vps/job.sh\` | 15:29 |
+| VPS (\`ssh my-vps\`) | \`<thread>\` | \`OBLITERATED-Q6-97Plus\` 32/32 KLD done (\`95.404%\` Same top-p, \`0.02147\` KLD) | \`vps/job.sh\` | 15:29 |
 `;
 
     const raw = {

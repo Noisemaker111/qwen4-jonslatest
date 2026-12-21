@@ -508,7 +508,7 @@ export function UnifiedSystemsPanel({
           ) : null}
         </div>
 
-        {/* 3. VPS (ssh gpu-host) */}
+        {/* 3. VPS (ssh my-vps) */}
         <div className="px-4 py-3 space-y-3">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
             {/* Left: Identity + status + age + workload count */}
@@ -529,7 +529,7 @@ export function UnifiedSystemsPanel({
                               : "var(--ok)",
                     }}
                   />
-                  <span className="text-[13px] font-semibold text-[var(--ink)] truncate">VPS (ssh gpu-host)</span>
+                  <span className="text-[13px] font-semibold text-[var(--ink)] truncate">VPS (ssh my-vps)</span>
                 </div>
                 <span className="mono text-[11px] text-[var(--ink-secondary)] lg:hidden">
                   {vpsSummary.reachable ? vpsSummary.statusLabel : "Offline"}

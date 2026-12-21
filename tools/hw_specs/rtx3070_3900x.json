@@ -66,7 +66,7 @@
     },
     "cpu": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
     "cpu_threads": 24,
-    "host": "my-pc",
+    "host": "desktop",
     "os": "Windows-11-10.0.26300-SP0",
     "measured_at": "2026-12-05T23:23:47"
   }

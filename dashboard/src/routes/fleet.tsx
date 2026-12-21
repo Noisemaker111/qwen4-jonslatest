@@ -49,7 +49,7 @@ function FleetPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-[var(--ink)]">Compute Fleet Telemetry</h1>
           <p className="text-xs mono text-[var(--ink-muted)]">
-            RTX 3070 8 GB + 64 GB RAM · Google Colab Ultra · VPS ssh gpu-host · Detroit EST
+            RTX 3070 8 GB + 64 GB RAM · Google Colab Ultra · VPS ssh my-vps · Detroit EST
           </p>
         </div>
       </div>
